@@ -126,7 +126,18 @@ cd ~/ros_ws && colcon build --symlink-install
 
 | 仓库 | 状态 |
 |---|---|
-| `sentry_ctrl`（下位机） | 已提交 `cbc1bf8`（固件补丁 + PROTOCOL_ALIGNMENT.md）；`doc/link_test/` 为并行工作 |
-| `standard_robot_pp_ros2_kaiwu`（Jetson） | 3 文件改动，**未提交** |
-| `pb2025_sentry_nav_kaiwu`（Jetson） | 配置改动 + submodule 指针，**未提交/未推送** |
-| `sentry_robot_comm` / `sentry_robot_interfaces` / `sentry_keyboard_teleop` | 无 git 仓库，**未上云** |
+| `sentry_ctrl`（下位机） | 已推送：`cbc1bf8` 固件补丁、`256130f` 链路测试、`ae0873c` 本交接文档 |
+| `standard_robot_pp_ros2_kaiwu`（Jetson） | 已推送：`b3fe614` 驱动补丁；`feceb3a` 新增 `companion_packages/`（三个配套包） |
+| `pb2025_sentry_nav_kaiwu`（Jetson） | 本地改动未推送：`mid360_user_config.json`（Mid360s schema + IP）、`nav2_params.yaml`（xfer_format=1）、livox 子模块指针 |
+| `sentry_robot_comm` / `sentry_robot_interfaces` / `sentry_keyboard_teleop` | 已随驱动仓库上传到 `companion_packages/`（原 `~/ros_ws/src` 下的副本仍在使用） |
+
+### 6.1 关于导航仓库的收尾
+
+`pb2025_sentry_nav_kaiwu` 里 `livox_ros_driver2` 子模块被升级到 upstream `1.2.6` 并在子模块内产生了 **2 个本地 commit**（升级 + `DISTRO_ROS` 修复），
+这个 commit 只存在于 Jetson 本地，父仓库的 submodule 指针无法被其他人复现。两种收尾方式：
+
+1. 把 `.gitmodules` 的 url 改为 upstream `Livox-SDK/livox_ros_driver2`，父仓库指针指向 tag `1.2.6`，`DISTRO_ROS` 修复以 patch 形式放进 `doc/`；
+2. 或者 fork 一份 `livox_ros_driver2` 到团队组织下，推送这两个 commit 后再更新父仓库指针。
+
+导航配置（`Mid360s` schema、IP、`xfer_format: 1`）本身不依赖子模块，可以先行提交。
+
