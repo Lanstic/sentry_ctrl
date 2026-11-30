@@ -416,9 +416,9 @@ void gimbal_task(void const *pvParameters)
         if (usb_gimbal_active)
         {
             gimbal_control.gimbal_yaw_motor.gimbal_motor_mode =
-                GIMBAL_MOTOR_GYRO;
+                GIMBAL_MOTOR_ENCONDE;
             gimbal_control.gimbal_pitch_motor.gimbal_motor_mode =
-                GIMBAL_MOTOR_GYRO;
+                GIMBAL_MOTOR_ENCONDE;
         }
         else
         {
@@ -428,17 +428,16 @@ void gimbal_task(void const *pvParameters)
         gimbal_feedback_update(&gimbal_control);             //??????????
         if (usb_gimbal_active)
         {
-            gimbal_control.gimbal_yaw_motor.absolute_angle_set =
-                gimbal_control.gimbal_yaw_motor.absolute_angle;
-            gimbal_absolute_angle_limit(
-                &gimbal_control.gimbal_yaw_motor,
-                rad_format(gimbal_cmd.yaw - gimbal_control.gimbal_yaw_motor.absolute_angle));
+            /* USB gimbal target is an encoder-relative angle (same frame as
+             * the 0x0C telemetry); clamp with the same
+             * gimbal_relative_angle_limit() the RC path uses. */
+            gimbal_control.gimbal_yaw_motor.relative_angle_set =
+                rad_format(gimbal_cmd.yaw);
+            gimbal_relative_angle_limit(&gimbal_control.gimbal_yaw_motor, 0.0f);
 
-            gimbal_control.gimbal_pitch_motor.absolute_angle_set =
-                gimbal_control.gimbal_pitch_motor.absolute_angle;
-            gimbal_absolute_angle_limit(
-                &gimbal_control.gimbal_pitch_motor,
-                rad_format(gimbal_cmd.pitch - gimbal_control.gimbal_pitch_motor.absolute_angle));
+            gimbal_control.gimbal_pitch_motor.relative_angle_set =
+                gimbal_cmd.pitch;
+            gimbal_relative_angle_limit(&gimbal_control.gimbal_pitch_motor, 0.0f);
         }
         else
         {
