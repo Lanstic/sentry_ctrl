@@ -118,14 +118,26 @@ void CAN_cmd_gimbal(int16_t yaw, int16_t pitch, int16_t shoot, int16_t rev)
     gimbal_tx_message.IDE = CAN_ID_STD;
     gimbal_tx_message.RTR = CAN_RTR_DATA;
     gimbal_tx_message.DLC = 0x08;
+    /* CAN1: yaw (0x205) and reserved output (0x208). */
     gimbal_can_send_data[0] = (yaw >> 8);
     gimbal_can_send_data[1] = yaw;
+    gimbal_can_send_data[2] = 0;
+    gimbal_can_send_data[3] = 0;
+    gimbal_can_send_data[4] = 0;
+    gimbal_can_send_data[5] = 0;
+    gimbal_can_send_data[6] = (rev >> 8);
+    gimbal_can_send_data[7] = rev;
+    HAL_CAN_AddTxMessage(&YAW_CAN, &gimbal_tx_message, gimbal_can_send_data, &send_mail_box);
+
+    /* CAN2: pitch (0x206) and trigger (0x207). */
+    gimbal_can_send_data[0] = 0;
+    gimbal_can_send_data[1] = 0;
     gimbal_can_send_data[2] = (pitch >> 8);
     gimbal_can_send_data[3] = pitch;
     gimbal_can_send_data[4] = (shoot >> 8);
     gimbal_can_send_data[5] = shoot;
-    gimbal_can_send_data[6] = (rev >> 8);
-    gimbal_can_send_data[7] = rev;
+    gimbal_can_send_data[6] = 0;
+    gimbal_can_send_data[7] = 0;
     HAL_CAN_AddTxMessage(&GIMBAL_CAN, &gimbal_tx_message, gimbal_can_send_data, &send_mail_box);
 }
 

@@ -17,7 +17,6 @@
 
 #define ROBOT_COMM_SOF                  0x5AU
 #define ROBOT_COMM_CMD_ID               0x01U
-#define ROBOT_COMM_GIMBAL_CMD_ID        0x21U
 #define ROBOT_COMM_IMU_ID               0x02U
 #define ROBOT_COMM_ROBOT_INFO_ID        0x03U
 #define ROBOT_COMM_JOINT_STATE_ID       0x0CU
@@ -25,16 +24,14 @@
 
 #define ROBOT_COMM_CMD_PACKET_SIZE      49U
 #define ROBOT_COMM_CMD_DATA_SIZE        43U
-#define ROBOT_COMM_GIMBAL_CMD_PACKET_SIZE 18U
-#define ROBOT_COMM_GIMBAL_CMD_DATA_SIZE   12U
 #define ROBOT_COMM_RX_RING_SIZE         1024U
 #define ROBOT_COMM_PARSE_BUF_SIZE       192U
 #define ROBOT_COMM_MAX_DATA_SIZE        80U
 #define ROBOT_COMM_TX_BUSY_RETRY_COUNT  2U
 
 #define ROBOT_COMM_TEXT_TELEMETRY       0U
-#define ROBOT_COMM_ASCII_COMMAND_INPUT  1U
-#define ROBOT_COMM_GIMBAL_STATE_TELEMETRY 1U
+#define ROBOT_COMM_ASCII_COMMAND_INPUT  0U
+#define ROBOT_COMM_GIMBAL_STATE_TELEMETRY 0U
 #define ROBOT_COMM_GIMBAL_STATE_TELEMETRY_MS 10U
 #define ROBOT_COMM_TEXT_BUFFER_SIZE     320U
 #define ROBOT_COMM_RAD_TO_DEG           57.2957795f
@@ -109,6 +106,43 @@ typedef struct
 
 typedef struct
 {
+    robot_comm_header_t header;
+    uint32_t timestamp;
+    struct
+    {
+        struct
+        {
+            float vx;
+            float vy;
+            float wz;
+        } speed_vector;
+        struct
+        {
+            float roll;
+            float pitch;
+            float yaw;
+            float leg_lenth;
+        } chassis;
+        struct
+        {
+            float pitch;
+            float yaw;
+        } gimbal;
+        struct
+        {
+            uint8_t fire;
+            uint8_t fric_on;
+        } shoot;
+        struct
+        {
+            uint8_t tracking;
+        } tracking;
+    } data;
+    uint16_t checksum;
+} robot_comm_robot_cmd_packet_t;
+
+typedef struct
+{
     uint8_t head[2];
     uint8_t mode;
     fp32 q[4];
@@ -129,6 +163,7 @@ ROBOT_COMM_STATIC_ASSERT(robot_comm_imu_size_check, sizeof(robot_comm_imu_packet
 ROBOT_COMM_STATIC_ASSERT(robot_comm_info_size_check, sizeof(robot_comm_robot_info_packet_t) == 13U);
 ROBOT_COMM_STATIC_ASSERT(robot_comm_motion_size_check, sizeof(robot_comm_motion_packet_t) == 22U);
 ROBOT_COMM_STATIC_ASSERT(robot_comm_joint_size_check, sizeof(robot_comm_joint_packet_t) == 18U);
+ROBOT_COMM_STATIC_ASSERT(robot_comm_cmd_size_check, sizeof(robot_comm_robot_cmd_packet_t) == 49U);
 ROBOT_COMM_STATIC_ASSERT(robot_comm_gimbal_state_size_check, sizeof(robot_comm_gimbal_state_packet_t) == 43U);
 
 static uint8_t rx_ring[ROBOT_COMM_RX_RING_SIZE];
@@ -155,8 +190,12 @@ static robot_comm_imu_packet_t imu_packet __ALIGNED(4);
 static robot_comm_robot_info_packet_t robot_info_packet __ALIGNED(4);
 static robot_comm_motion_packet_t motion_packet __ALIGNED(4);
 static robot_comm_joint_packet_t joint_packet __ALIGNED(4);
+#if ROBOT_COMM_GIMBAL_STATE_TELEMETRY
 static robot_comm_gimbal_state_packet_t gimbal_state_packet __ALIGNED(4);
+#endif
+#if (ROBOT_COMM_ASCII_COMMAND_INPUT || ROBOT_COMM_GIMBAL_STATE_TELEMETRY)
 static uint8_t telemetry_mode;
+#endif
 
 #if ROBOT_COMM_TEXT_TELEMETRY
 static char text_telemetry_buffers[2][ROBOT_COMM_TEXT_BUFFER_SIZE] __ALIGNED(4);
@@ -183,7 +222,6 @@ static uint8_t ascii_hex_value(char value, uint8_t *result);
 #endif
 static uint8_t rx_pop(uint8_t *data);
 static void parse_command(const uint8_t *frame, uint16_t size);
-static void parse_gimbal_command(const uint8_t *frame, uint16_t size);
 #if !ROBOT_COMM_TEXT_TELEMETRY
 static void send_imu(void);
 static void send_robot_info(void);
@@ -233,10 +271,12 @@ void robot_comm_init(void)
     memset(&robot_info_packet, 0, sizeof(robot_info_packet));
     memset(&motion_packet, 0, sizeof(motion_packet));
     memset(&joint_packet, 0, sizeof(joint_packet));
+#if ROBOT_COMM_GIMBAL_STATE_TELEMETRY
     memset(&gimbal_state_packet, 0, sizeof(gimbal_state_packet));
     gimbal_state_packet.head[0] = 'S';
     gimbal_state_packet.head[1] = 'P';
     telemetry_mode = 1U;
+#endif
 
     prepare_header(&imu_packet.header, ROBOT_COMM_IMU_ID, sizeof(imu_packet));
     prepare_header(&robot_info_packet.header, ROBOT_COMM_ROBOT_INFO_ID,
@@ -528,12 +568,6 @@ static void parse_received_bytes(void)
             {
                 parse_command(parse_buf, total_size);
             }
-            else if (parse_buf[2] == ROBOT_COMM_GIMBAL_CMD_ID &&
-                     parse_buf[1] == ROBOT_COMM_GIMBAL_CMD_DATA_SIZE &&
-                     total_size == ROBOT_COMM_GIMBAL_CMD_PACKET_SIZE)
-            {
-                parse_gimbal_command(parse_buf, total_size);
-            }
         }
 
         parse_len = 0;
@@ -747,10 +781,8 @@ static uint8_t ascii_hex_value(char value, uint8_t *result)
 
 static void parse_command(const uint8_t *frame, uint16_t size)
 {
-    fp32 vx;
-    fp32 vy;
-    fp32 wz;
-    uint32_t timestamp;
+    robot_comm_robot_cmd_packet_t command;
+    uint32_t now;
     uint32_t primask;
 
     if (size != ROBOT_COMM_CMD_PACKET_SIZE)
@@ -758,69 +790,46 @@ static void parse_command(const uint8_t *frame, uint16_t size)
         return;
     }
 
-    memcpy(&timestamp, &frame[4], sizeof(timestamp));
-    memcpy(&vx, &frame[8], sizeof(vx));
-    memcpy(&vy, &frame[12], sizeof(vy));
-    memcpy(&wz, &frame[16], sizeof(wz));
+    memcpy(&command, frame, sizeof(command));
 
-    if (timestamp == 0U ||
-        !command_value_valid(vx, 5.0f) ||
-        !command_value_valid(vy, 5.0f) ||
-        !command_value_valid(wz, 20.0f))
+    if (command.timestamp == 0U ||
+        !command_value_valid(command.data.speed_vector.vx, 5.0f) ||
+        !command_value_valid(command.data.speed_vector.vy, 5.0f) ||
+        !command_value_valid(command.data.speed_vector.wz, 20.0f))
     {
         return;
     }
 
+    now = HAL_GetTick();
     primask = __get_PRIMASK();
     __disable_irq();
-    latest_cmd.vx = vx;
-    latest_cmd.vy = vy;
-    latest_cmd.wz = wz;
-    latest_cmd.timestamp = timestamp;
-    latest_cmd_tick = HAL_GetTick();
+    latest_cmd.vx = command.data.speed_vector.vx;
+    latest_cmd.vy = command.data.speed_vector.vy;
+    latest_cmd.wz = command.data.speed_vector.wz;
+    latest_cmd.timestamp = command.timestamp;
+    latest_cmd_tick = now;
     latest_cmd_valid = 1;
-    if (primask == 0U)
+
+    if (command_value_valid(command.data.gimbal.pitch, ROBOT_COMM_GIMBAL_ANGLE_LIMIT) &&
+        command_value_valid(command.data.gimbal.yaw, ROBOT_COMM_GIMBAL_ANGLE_LIMIT))
     {
-        __enable_irq();
+        latest_gimbal_cmd.mode = 1U;
+        latest_gimbal_cmd.yaw = command.data.gimbal.yaw;
+        latest_gimbal_cmd.yaw_vel = 0.0f;
+        latest_gimbal_cmd.yaw_acc = 0.0f;
+        latest_gimbal_cmd.pitch = command.data.gimbal.pitch;
+        latest_gimbal_cmd.pitch_vel = 0.0f;
+        latest_gimbal_cmd.pitch_acc = 0.0f;
+        latest_gimbal_cmd.timestamp = command.timestamp;
+        latest_gimbal_cmd_tick = now;
+        latest_gimbal_cmd_valid = 1U;
     }
-}
-
-static void parse_gimbal_command(const uint8_t *frame, uint16_t size)
-{
-    fp32 yaw;
-    fp32 pitch;
-    uint32_t timestamp;
-    uint32_t primask;
-
-    if (size != ROBOT_COMM_GIMBAL_CMD_PACKET_SIZE)
+    else
     {
-        return;
-    }
-
-    memcpy(&timestamp, &frame[4], sizeof(timestamp));
-    memcpy(&yaw, &frame[8], sizeof(yaw));
-    memcpy(&pitch, &frame[12], sizeof(pitch));
-
-    if (timestamp == 0U ||
-        !command_value_valid(yaw, 3.1415927f) ||
-        !command_value_valid(pitch, 3.1415927f))
-    {
-        return;
+        latest_gimbal_cmd.mode = 0U;
+        latest_gimbal_cmd_valid = 0U;
     }
 
-    primask = __get_PRIMASK();
-    __disable_irq();
-    latest_gimbal_cmd.mode = 1U;
-    telemetry_mode = 1U;
-    latest_gimbal_cmd.yaw = yaw;
-    latest_gimbal_cmd.yaw_vel = 0.0f;
-    latest_gimbal_cmd.yaw_acc = 0.0f;
-    latest_gimbal_cmd.pitch = pitch;
-    latest_gimbal_cmd.pitch_vel = 0.0f;
-    latest_gimbal_cmd.pitch_acc = 0.0f;
-    latest_gimbal_cmd.timestamp = timestamp;
-    latest_gimbal_cmd_tick = HAL_GetTick();
-    latest_gimbal_cmd_valid = 1;
     if (primask == 0U)
     {
         __enable_irq();

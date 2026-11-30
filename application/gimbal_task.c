@@ -64,6 +64,8 @@
         PID_clear(&(gimbal_clear)->gimbal_pitch_motor.gimbal_motor_gyro_pid);                  \
     }
 
+#define GIMBAL_RC_OVERRIDE_HOLD_MS 300U
+
 #if INCLUDE_uxTaskGetStackHighWaterMark
 uint32_t gimbal_high_water;
 #endif
@@ -304,6 +306,63 @@ gimbal_control_t gimbal_control;
 //???????????
 static int16_t yaw_can_set_current = 0, pitch_can_set_current = 0, shoot_can_set_current = 0;
 
+static bool_t gimbal_remote_input_active(void)
+{
+    const RC_ctrl_t *rc = gimbal_control.gimbal_rc_ctrl;
+    uint16_t key;
+
+    if (rc == NULL || toe_is_error(DBUS_TOE))
+    {
+        return 0;
+    }
+
+    if (rc->rc.ch[YAW_CHANNEL] > RC_DEADBAND ||
+        rc->rc.ch[YAW_CHANNEL] < -RC_DEADBAND ||
+        rc->rc.ch[PITCH_CHANNEL] > RC_DEADBAND ||
+        rc->rc.ch[PITCH_CHANNEL] < -RC_DEADBAND)
+    {
+        return 1;
+    }
+
+    if (rc->mouse.x != 0 || rc->mouse.y != 0)
+    {
+        return 1;
+    }
+
+    key = rc->key.v;
+    if ((key & TURN_KEYBOARD) != 0U)
+    {
+        return 1;
+    }
+
+    if ((key & KEY_PRESSED_OFFSET_CTRL) != 0U &&
+        (key & (KEY_PRESSED_OFFSET_Z |
+                KEY_PRESSED_OFFSET_X |
+                KEY_PRESSED_OFFSET_C)) != 0U)
+    {
+        return 1;
+    }
+
+    return 0;
+}
+
+static bool_t gimbal_remote_forced_priority(void)
+{
+    const RC_ctrl_t *rc = gimbal_control.gimbal_rc_ctrl;
+
+    if (gimbal_control.gimbal_cali.step != 0U)
+    {
+        return 1;
+    }
+
+    if (rc == NULL || toe_is_error(DBUS_TOE))
+    {
+        return 0;
+    }
+
+    return switch_is_down(rc->rc.s[GIMBAL_MODE_CHANNEL]);
+}
+
 /**
   * @brief          gimbal task, osDelay GIMBAL_CONTROL_TIME (1ms) 
   * @param[in]      pvParameters: null
@@ -317,6 +376,8 @@ static int16_t yaw_can_set_current = 0, pitch_can_set_current = 0, shoot_can_set
 
 void gimbal_task(void const *pvParameters)
 {
+    static uint32_t remote_override_tick;
+
     //??????????????????????????
     //wait a time
     vTaskDelay(GIMBAL_TASK_INIT_TIME);
@@ -337,8 +398,20 @@ void gimbal_task(void const *pvParameters)
     while (1)
     {
         robot_gimbal_cmd_t gimbal_cmd;
-        const uint8_t usb_gimbal_active =
-            robot_comm_get_gimbal_cmd(&gimbal_cmd);
+        const uint32_t now = HAL_GetTick();
+        const uint8_t usb_gimbal_valid = robot_comm_get_gimbal_cmd(&gimbal_cmd);
+        uint8_t remote_override;
+        uint8_t usb_gimbal_active;
+
+        if (gimbal_remote_input_active())
+        {
+            remote_override_tick = now;
+        }
+
+        remote_override = gimbal_remote_forced_priority() ||
+            (remote_override_tick != 0U &&
+             (uint32_t)(now - remote_override_tick) <= GIMBAL_RC_OVERRIDE_HOLD_MS);
+        usb_gimbal_active = (uint8_t)(usb_gimbal_valid && !remote_override);
 
         if (usb_gimbal_active)
         {

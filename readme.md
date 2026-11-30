@@ -70,8 +70,9 @@
 
 舵机任务已创建并持续运行：
 
-- `Z/X/C/V`：分别增加舵机 1/2/3/4 的 PWM。
-- `Shift+Z/X/C/V`：分别减小对应舵机 PWM。
+- `Z/X/C`：分别增加舵机 1/2/3 的 PWM。
+- `Shift+Z/X/C`：分别减小对应舵机 PWM。
+- `V` 不再控制 4 号舵机；Pin-C3 已改作左摩擦轮 PWM。
 
 因此 `Ctrl+Z`、`Ctrl+X`、`Ctrl+C` 在切换整车模式时，也会分别增加舵机 1、2、3 的 PWM。连接舵机时应特别注意，这是当前代码中的已知按键冲突。
 
@@ -110,12 +111,15 @@
 | 模块 | 当前实现 |
 |---|---|
 | 底盘 M1–M4 | CAN1，组控制 ID `0x200` |
-| Yaw、Pitch、拨弹轮 | CAN1；反馈 ID `0x205/0x206/0x207`，组控制 ID `0x1FF` |
-| 摩擦轮 | TIM1 CH1/CH2 PWM，开环控制 |
+| Yaw | CAN1；反馈 ID `0x205`，组控制 ID `0x1FF` |
+| Pitch、拨弹轮 | CAN2；反馈 ID `0x206/0x207`，组控制 ID `0x1FF` |
+| 摩擦轮 | Pin-C1/TIM1 CH1、Pin-C3/TIM1 CH3 PWM，开环控制 |
 | BMI088 | SPI + 数据就绪中断 + DMA |
 | 遥控器 | DBUS/SBUS，18 字节帧 |
 
-虽然工程初始化了 CAN2，但 `CAN_receive.h` 中底盘和云台总线宏当前都指向 `hcan1`。
+左摩擦轮 C620 使用双向 PWM：1500 为停止，当前代码通过
+`FRIC2_DIRECTION_INVERT` 选择正转或反转半区。底盘和 Yaw 使用 CAN1，
+Pitch 和拨弹轮使用 CAN2。
 
 ## 离线状态
 
