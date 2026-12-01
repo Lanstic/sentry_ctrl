@@ -83,7 +83,6 @@
 #include "arm_math.h"
 #include "bsp_buzzer.h"
 #include "detect_task.h"
-#include "robot_comm.h"
 
 #include "user_lib.h"
 
@@ -530,16 +529,6 @@ static void gimbal_behavour_set(gimbal_control_t *gimbal_mode_set)
     if( toe_is_error(DBUS_TOE))
     {
         gimbal_behaviour = GIMBAL_ZERO_FORCE;
-    }
-
-    /* [4] Upper computer auto spin: keep torque on the gimbal so the yaw motor
-     * can counter-rotate the chassis spin. ZERO_FORCE (the RC-off default) makes
-     * the gimbal limp, and GYRO mode is avoided here on purpose. */
-    if (toe_is_lost(DBUS_TOE) &&
-        robot_comm_is_control_active() &&
-        robot_comm_get_mode_request() == 3U)
-    {
-        gimbal_behaviour = GIMBAL_RELATIVE_ANGLE;
     }
 
 }

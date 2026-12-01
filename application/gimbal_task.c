@@ -311,9 +311,7 @@ static bool_t gimbal_remote_input_active(void)
     const RC_ctrl_t *rc = gimbal_control.gimbal_rc_ctrl;
     uint16_t key;
 
-    /* Stale RC data must not override the upper computer: treat a lost link as
-     * "no remote input" instead of reading leftovers from the struct. */
-    if (rc == NULL || toe_is_error(DBUS_TOE) || toe_is_lost(DBUS_TOE))
+    if (rc == NULL || toe_is_error(DBUS_TOE))
     {
         return 0;
     }
@@ -357,9 +355,7 @@ static bool_t gimbal_remote_forced_priority(void)
         return 1;
     }
 
-    /* A lost RC link used to leave a stale "switch down" here, which forced
-     * remote_override forever and silently ignored every USB gimbal command. */
-    if (rc == NULL || toe_is_error(DBUS_TOE) || toe_is_lost(DBUS_TOE))
+    if (rc == NULL || toe_is_error(DBUS_TOE))
     {
         return 0;
     }
