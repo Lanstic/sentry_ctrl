@@ -184,6 +184,8 @@ static uint8_t latest_cmd_valid;
 static robot_gimbal_cmd_t latest_gimbal_cmd;
 static uint32_t latest_gimbal_cmd_tick;
 static uint8_t latest_gimbal_cmd_valid;
+static uint8_t latest_mode_request;
+static uint32_t latest_mode_request_tick;
 static volatile uint32_t latest_usb_frame_tick;
 
 static robot_comm_imu_packet_t imu_packet __ALIGNED(4);
@@ -437,6 +439,30 @@ bool_t robot_comm_is_control_active(void)
 {
     robot_chassis_cmd_t cmd;
     return robot_comm_get_chassis_cmd(&cmd);
+}
+
+/* Mode request sent by the upper computer in the 0x01 tracking byte.
+ * 0 = none, 2 = chassis auto spin (gimbal keeps its global angle).
+ * Returns 0 when the command is stale. */
+uint8_t robot_comm_get_mode_request(void)
+{
+    uint32_t now;
+    uint8_t request;
+    uint8_t valid;
+    uint32_t primask;
+
+    now = HAL_GetTick();
+    primask = __get_PRIMASK();
+    __disable_irq();
+    valid = latest_cmd_valid &&
+            ((uint32_t)(now - latest_mode_request_tick) <= ROBOT_COMM_CMD_TIMEOUT_MS);
+    request = valid ? latest_mode_request : 0U;
+    if (primask == 0U)
+    {
+        __enable_irq();
+    }
+
+    return request;
 }
 
 bool_t robot_comm_is_usb_online(void)
@@ -809,6 +835,9 @@ static void parse_command(const uint8_t *frame, uint16_t size)
     latest_cmd.timestamp = command.timestamp;
     latest_cmd_tick = now;
     latest_cmd_valid = 1;
+
+    latest_mode_request = command.data.tracking.tracking;
+    latest_mode_request_tick = now;
 
     if (command_value_valid(command.data.gimbal.pitch, ROBOT_COMM_GIMBAL_ANGLE_LIMIT) &&
         command_value_valid(command.data.gimbal.yaw, ROBOT_COMM_GIMBAL_ANGLE_LIMIT))

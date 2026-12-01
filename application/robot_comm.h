@@ -36,4 +36,8 @@ extern bool_t robot_comm_get_gimbal_cmd(robot_gimbal_cmd_t *cmd);
 extern bool_t robot_comm_is_control_active(void);
 extern bool_t robot_comm_is_usb_online(void);
 
+/* Upper-computer mode request from the 0x01 tracking byte.
+ * 0 = none, 2 = chassis auto spin (gimbal keeps global angle). */
+extern uint8_t robot_comm_get_mode_request(void);
+
 #endif

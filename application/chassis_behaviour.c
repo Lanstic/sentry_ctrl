@@ -88,6 +88,7 @@
 #include "gimbal_behaviour.h"
 #include "detect_task.h"
 #include "robot_comm.h"
+#include "main.h"
 
 //软启动相关：记录上一帧是否在小陀螺模式（用于检测上升沿）
 uint8_t chassis_last_frame_in_auto_spin = 0;
@@ -920,6 +921,13 @@ static void chassis_open_set_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, c
     return;
 }
 
+/* Auto spin while navigating: angular speed (rad/s) and soft start time. */
+#define JETSON_SPIN_SPEED 0.4f
+#define JETSON_SPIN_SOFT_START_MS 1200
+
+static uint8_t jetson_spin_active = 0;
+static uint32_t jetson_spin_start_tick = 0;
+
 static void chassis_jetson_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, chassis_move_t *chassis_move_rc_to_vector)
 {
     robot_chassis_cmd_t cmd;
@@ -942,4 +950,32 @@ static void chassis_jetson_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, cha
     *vx_set = cmd.vx;
     *vy_set = cmd.vy;
     *wz_set = cmd.wz;
+
+    /*
+     * Auto spin injected by the upper computer (0x01 tracking == 2).
+     * vx/vy keep following the navigation command, only wz is replaced by a
+     * ramped spin so the chassis rotates while the robot keeps translating.
+     * The gimbal is independent, so it keeps working normally.
+     */
+    if (robot_comm_get_mode_request() == 2U)
+    {
+        uint32_t now = HAL_GetTick();
+        fp32 progress;
+
+        if (!jetson_spin_active)
+        {
+            jetson_spin_active = 1U;
+            jetson_spin_start_tick = now;
+        }
+        progress = (fp32)(now - jetson_spin_start_tick) / (fp32)JETSON_SPIN_SOFT_START_MS;
+        if (progress > 1.0f)
+        {
+            progress = 1.0f;
+        }
+        *wz_set = JETSON_SPIN_SPEED * progress * progress;
+    }
+    else
+    {
+        jetson_spin_active = 0U;
+    }
 }

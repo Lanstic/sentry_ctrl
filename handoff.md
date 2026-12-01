@@ -110,11 +110,43 @@ bash ~/start_nav.sh rviz     # 同时开 RViz（需在 Jetson 桌面）
 RViz 里 Fixed Frame 设为 `map`，用 **2D Goal Pose** 点目标；目标必须在已建图区域内，否则报
 `Goal Coordinates were outside map bounds`。
 
+### 2.7 上位机触发小陀螺（底盘自转 + 云台独立）
+
+**固件**（已烧录，DAP-Link，`Verified OK`）
+
+- `robot_comm.c/h`：新增 `robot_comm_get_mode_request()`，从 `0x01` 的 `tracking` 字节取模式请求
+  （该字段原先只在结构体里定义，**全工程从未读取**），带 `ROBOT_COMM_CMD_TIMEOUT_MS` 超时。
+  约定：`0` = 无请求，`2` = 底盘自转。
+- `chassis_behaviour.c`：`chassis_jetson_control()` 末尾注入自转 ——
+  `JETSON_SPIN_SPEED 0.4f` rad/s、`JETSON_SPIN_SOFT_START_MS 1200`，`wz = 0.4 × progress²`；
+  `vx/vy` 仍取导航速度，云台控制完全不受影响。
+- 关键语义：JETSON 模式的速度本来就按**云台系**解释（`chassis_task.c` 的 `R(-relative_yaw)`），
+  云台不动时即等价世界系，因此自转**不会改变平移方向**；需要处理的只是"导航看到的朝向"（见 6.3）。
+
+**驱动**：`packet_typedef.hpp` 的 `bool tracking` → `uint8_t tracking`；新增订阅 `/cmd_mode_request`
+（`example_interfaces/UInt8`），TX 时写入 `tracking` 字节。
+
+**实测**（请求 0.4 rad/s）：
+
+```
+基线 tracking=0      wz = 0.000
+tracking=2           wz 0 → 0.427，稳定 0.413
+tracking=0           wz 归零
+```
+
+用法：`ros2 topic pub --once /cmd_mode_request example_interfaces/msg/UInt8 "{data: 2}"`（发 0 停止）。
+
+**副作用 / 限制**
+
+- 本次烧录是全量编译，把之前已提交但**未烧录**的云台 ENCODE 补丁（`cbc1bf8`）一并带入：
+  云台现在按编码器相对角控制（与遥控器一致），需要重新验证行程与方向。
+- 云台若在导航中被遥控器/自瞄转动，导航的虚拟朝向也会跟着转（由 `R(-relative_yaw)` 语义决定）。
+
 ## 3. 未完成 / 待办
 
 | # | 任务 | 说明 |
 |---|---|---|
-| 1 | **烧录固件** | `MDK-ARM/standard_tpye_c.uvprojx` → Keil Build → DAP-Link Download（DAP-Link 尚未接到 Jetson） |
+| 1 | ~~烧录固件~~ **已烧录** | 2026-12-01 用 Keil CLI 全量编译 + OpenOCD(DAP-Link) 烧录 `Verified OK`；本次包含云台 ENCODE 补丁与小陀螺注入 |
 | 2 | 烧录后验证 pitch 行程 | `gimbal_jog -p axis:=pitch -p delta:=0.15`；若行程变大则说明窄窗口来自 absolute 混算；若仍被夹在 ~0.347/0.477，则需用遥控器重跑云台校准 |
 | 3 | 云台安全前置 | 当前 pitch ≈ **-0.497**，已在标定窗口（0.347~0.477）之外。烧录/切上位机控制前**先用遥控器把 pitch 摆回窗口内**，否则第一帧会把目标夹回边界，云台可能瞬间跳 ~50° |
 | 4 | 接入视觉自瞄 | `sp_vision_25` 改为 ROS 2 节点（见 `doc/link_test/ROS2改造方案.md`），订阅 `/serial/imu`、`/serial/gimbal_joint_state`，发布 `/cmd_gimbal_joint`、`/cmd_shoot` |
