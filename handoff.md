@@ -76,6 +76,40 @@ sentry_keyboard_teleop      键盘遥控 + 云台 jog（自写，未建 git）
 目的：上位机云台目标与 `0x0C` 回传同坐标系（编码器相对角），并复用遥控器那条限位函数，
 消除原实现把 IMU 角与编码器角混算 `bias_angle` 导致的窄窗口。
 
+### 2.6 导航（实车，2026-12-01）
+
+**修复了导致规划全部失败的三处叠加问题：**
+
+1. **IMU 与点云不同源**：Livox 驱动的 `extrinsic_parameter` 只作用于点云，`/livox/imu` 仍是原始倾斜 60° 的雷达系
+   （实测 accel `(-0.869, 0, 0.494)`，重力方向差 60°）。point_lio 按"IMU z 朝上"初始化，姿态必然算歪。
+   → 新增 `imu_frame_rotator` 节点，把 IMU 按 `rpy=(0, 60°, 90°)` 旋到 base 系，发布 `/livox/imu_rotated`。
+2. **重力向量是旧配置遗留**：`nav2_params.yaml` 里 `gravity = [0, 0.5305, -0.8384]`（为倾斜 IMU 标定）。
+   `acos(0.8384)=33°`，正是观测到的 32° roll。→ 恢复为 `[0, 0, -9.81]`。
+3. **重复栈导致 CPU 打满**：多次启动残留 3 套 `terrain_analysis`/`pointcloud_to_laserscan`/`joy_node`，
+   load 28、消息丢弃、`/map` 只有 207 个已知栅格（地图全空）。→ 启动脚本统一清理后再拉栈。
+
+**验证：**
+
+```
+odom -> base_footprint RPY = (-0.002, 0.007, 0.014)     // 三轴全平
+map  -> base_footprint RPY = (-0.001, 0.005, 0.015)
+/map 15.9 x 7.3 m, known=4401, free=4321
+/obstacle_scan 720 beams / 122 valid, frame=base_footprint
+global_costmap 1.67 Hz，lifecycle manager 2 个均 active
+规划 (0.8, 0.0) SUCCEEDED (3.7 ms)
+实车导航 0.5 m 目标：status=4 SUCCEEDED，实际位移 0.360 m，峰值 0.168 m/s（约 2.5 s）
+```
+
+**启动脚本**：`~/start_nav.sh`（已 hardened 清理逻辑）
+
+```bash
+bash ~/start_nav.sh          # 只起栈
+bash ~/start_nav.sh rviz     # 同时开 RViz（需在 Jetson 桌面）
+```
+
+RViz 里 Fixed Frame 设为 `map`，用 **2D Goal Pose** 点目标；目标必须在已建图区域内，否则报
+`Goal Coordinates were outside map bounds`。
+
 ## 3. 未完成 / 待办
 
 | # | 任务 | 说明 |
@@ -118,6 +152,10 @@ cd ~/ros_ws && colcon build --symlink-install
 * **串口独占**：`standard_robot_pp_ros2` 与 `sentry_robot_comm` 不能同时跑，二者都抢 `/dev/ttyACM0`。
 * **`ros2 daemon` 缓存**：强杀节点后 `ros2 lifecycle get` 会假报 `Node not found`，需 `ros2 daemon stop`。
 * **/dev/shm 残留**：多轮强杀会留下 `fastrtps_*` 锁，导致 `open_and_lock_file failed`，清理 `/dev/shm/fastrtps_*` 即可。
+* **重复栈（导航必踩）**：`pkill -f <launch名>` 只杀 launch 进程，其子节点（`terrain_analysis`、`pointcloud_to_laserscan`、
+  `joy_node` 等）会残留。多套栈并存时 CPU 打满、消息被丢、`/map` 只剩几百个栅格、规划全部 `ABORTED`。
+  启动前确认 `pgrep -cf pointcloud_to_laserscan` 为 1；`~/start_nav.sh` 已用 `pkill -f ~/ros_ws/install` 兜底清理。
+* **导航目标必须在已建图区域内**，否则规划器报 `Goal Coordinates were outside map bounds` 并中止。
 * **usbmon 未编译**：该 Jetson 内核没有 `/sys/kernel/debug/usb/usbmon`，无法旁路抓 USB，发送侧只能靠“构造 + 独立 CRC 复算 + 回解析”。
 * **小速度带不动车**：0.15~0.25 rad/s 的底盘转速落在静摩擦/死区内，实测需要 ≥0.5 rad/s 才有明显动作。
 * 早期 `cat /dev/ttyACM0` 只能读到几十字节是 **canonical 模式**截断，验证串口必须 `stty raw`。
@@ -126,18 +164,27 @@ cd ~/ros_ws && colcon build --symlink-install
 
 | 仓库 | 状态 |
 |---|---|
-| `sentry_ctrl`（下位机） | 已推送：`cbc1bf8` 固件补丁、`256130f` 链路测试、`ae0873c` 本交接文档 |
-| `standard_robot_pp_ros2_kaiwu`（Jetson） | 已推送：`b3fe614` 驱动补丁；`feceb3a` 新增 `companion_packages/`（三个配套包） |
-| `pb2025_sentry_nav_kaiwu`（Jetson） | 本地改动未推送：`mid360_user_config.json`（Mid360s schema + IP）、`nav2_params.yaml`（xfer_format=1）、livox 子模块指针 |
-| `sentry_robot_comm` / `sentry_robot_interfaces` / `sentry_keyboard_teleop` | 已随驱动仓库上传到 `companion_packages/`（原 `~/ros_ws/src` 下的副本仍在使用） |
+| `sentry_ctrl`（下位机） | 已推送：`cbc1bf8` 固件补丁、`256130f` 链路测试、`ae0873c`/`ef11a8d` 交接文档、本次导航章节 |
+| `standard_robot_pp_ros2_kaiwu`（Jetson） | 已推送：`b3fe614` 驱动补丁、`feceb3a` 配套包、`0ca07d0` 新增 `imu_frame_rotator` |
+| `pb2025_sentry_nav_kaiwu`（Jetson） | 已推送：`2f70392`（IMU 帧对齐 + point_lio 重力修正 + Mid360s 配置 + 速度上限）；**livox 子模块指针仍未推送**（见 6.1） |
+| `sentry_robot_comm` / `sentry_robot_interfaces` / `sentry_keyboard_teleop` | 已随驱动仓库上传到 `companion_packages/`；Jetson 上 `~/ros_ws/src` 的副本仍在使用（colcon 实际构建的是这份） |
 
 ### 6.1 关于导航仓库的收尾
 
 `pb2025_sentry_nav_kaiwu` 里 `livox_ros_driver2` 子模块被升级到 upstream `1.2.6` 并在子模块内产生了 **2 个本地 commit**（升级 + `DISTRO_ROS` 修复），
-这个 commit 只存在于 Jetson 本地，父仓库的 submodule 指针无法被其他人复现。两种收尾方式：
+这两个 commit 只存在于 Jetson 本地，父仓库的 submodule 指针无法被其他人复现（本次推送已排除该指针）。
+MID-360S 必须用驱动 ≥1.2.6，否则设备类型 35 不被识别、点云不来。收尾方式二选一：
 
-1. 把 `.gitmodules` 的 url 改为 upstream `Livox-SDK/livox_ros_driver2`，父仓库指针指向 tag `1.2.6`，`DISTRO_ROS` 修复以 patch 形式放进 `doc/`；
+1. 把 `.gitmodules` 的 url 改为 upstream `Livox-SDK/livox_ros_driver2`，父仓库指针指向 tag `1.2.6`，
+   `DISTRO_ROS` 修复以 patch 形式放进 `doc/`（或在构建时加 `--cmake-args -DDISTRO_ROS=humble`）；
 2. 或者 fork 一份 `livox_ros_driver2` 到团队组织下，推送这两个 commit 后再更新父仓库指针。
 
-导航配置（`Mid360s` schema、IP、`xfer_format: 1`）本身不依赖子模块，可以先行提交。
+在收尾之前，别人 clone 这个仓库后需要手动把 `livox_ros_driver2` 升级到 1.2.6 才能收点云。
+
+### 6.2 待补充至待办（导航相关）
+
+* 提供固定地图：`map/reality/*.yaml` 与 `pcd/reality/*.pcd`（README 的 FlowUs 链接），否则只能 SLAM 模式。
+* `point_lio` 日志偶发 `imu loop back, clear deque`（IMU 时间戳回退），连续跑车前建议排查。
+* `pb_teleop_twist_joy` / `joy_node` 与导航栈一起启动会额外占 CPU（Jetson 6 核，实测 load 18~20），可按需关掉。
+
 
