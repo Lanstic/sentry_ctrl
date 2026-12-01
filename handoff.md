@@ -142,6 +142,40 @@ tracking=0           wz 归零
   云台现在按编码器相对角控制（与遥控器一致），需要重新验证行程与方向。
 - 云台若在导航中被遥控器/自瞄转动，导航的虚拟朝向也会跟着转（由 `R(-relative_yaw)` 语义决定）。
 
+### 2.8 经典小陀螺（`CHASSIS_AUTO_SPIN`）接入上位机
+
+在 2.7 的注入式自转之外，又给固件自带的经典小陀螺加了一个上位机入口。
+
+**固件**
+
+- `chassis_behaviour.c`「`chassis_behaviour_mode_set()`」：`tracking == 3` 且遥控器离线时
+  → `chassis_behaviour_mode = CHASSIS_AUTO_SPIN`（云台由云台任务独立控制）。
+- `chassis_behaviour.c`「`chassis_auto_spin_control()`」：平移速度改为**优先取 USB** 的
+  `vx/vy`（无有效指令时回退遥控器），这样小陀螺下导航仍可平移。
+- 自转速度沿用原宏：`AUTO_SPIN_SPEED_TARGET 9.5f`（1.2 s 立方软启动）。
+- `gimbal_behaviour.c`：`tracking == 3` 且遥控器离线时强制 `GIMBAL_RELATIVE_ANGLE`，
+  避免云台落进 `GIMBAL_ZERO_FORCE`（无扭矩、被底盘拖着转）。
+
+**注入式自转（mode 2）**：`JETSON_SPIN_SPEED` 由 0.4 → **8.0f**（实测轮速 8.06 rad/s）。
+
+**上位机节点**（`sentry_robot_comm`）
+
+| 节点 | 作用 |
+|---|---|
+| `nav_spin_trigger` | `/cmd_vel` 有速度 >0.05 m/s 持续 0.5 s → 发模式请求；停 2 s → 关 |
+| `nav_yaw_offset` | 自转期间累积点云里程计 yaw 并取反，冻结导航看到的朝向 |
+| `gimbal_hold` | 自转期间按 `chassis = imu ± joint` 反算相对角，试图让云台钉住世界朝向 |
+| `gimbal_spin` | （早期方案）让云台按固定速率转，已不再使用 |
+
+**踩坑记录（重要）**
+
+1. **云台指令被判无效**：固件 `parse_command` 要求 `pitch` 与 `yaw` **同时有效**才接受整条云台指令。
+   上位机只发 `gimbal_yaw_joint` 时 pitch 为 NaN → 整条丢弃。节点必须两个关节都发。
+2. **`GIMBAL_ABSOLUTE_ANGLE`（GYRO）会让固件启动挂死**：实测烧录后 USB 不再枚举
+   （`device descriptor read error -110`），芯片停在异常状态。已回滚，目前只用 ENCODE。
+3. **`gimbal_hold` 的符号约定尚未标定**：`世界角 = 底盘 + 关节` 还是 `− 关节` 未确认，
+   两个符号都会正反馈发散。下一步需做静态标定（底盘不动、发已知 +5° 相对角，看 Δimu/Δjoint 方向）。
+
 ## 3. 未完成 / 待办
 
 | # | 任务 | 说明 |

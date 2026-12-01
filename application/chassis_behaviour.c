@@ -277,6 +277,17 @@ void chassis_behaviour_mode_set(chassis_move_t *chassis_move_mode)
     //软启动相关：在模式切换前保存当前状态（上一帧是否在小陀螺模式）
     chassis_last_frame_in_auto_spin = (chassis_behaviour_mode == CHASSIS_AUTO_SPIN) ? 1 : 0;
 
+    /* [4] Upper computer requests the classic auto spin (0x01 tracking == 3). */
+    if (toe_is_lost(DBUS_TOE) &&
+        robot_comm_is_control_active() &&
+        robot_comm_get_mode_request() == 3U &&
+        !gimbal_cmd_to_chassis_stop_allow_jetson())
+    {
+        chassis_behaviour_mode = CHASSIS_AUTO_SPIN;
+        chassis_move_mode->chassis_mode = CHASSIS_VECTOR_NO_FOLLOW_YAW;
+        return;
+    }
+
     if (toe_is_lost(DBUS_TOE) &&
         robot_comm_is_control_active() &&
         !gimbal_cmd_to_chassis_stop_allow_jetson())
@@ -853,7 +864,18 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
     }
 
     // 获取遥控器位移需求
-    chassis_rc_to_control_vector(vx_set, vy_set, chassis_move_rc_to_vector);
+    /* [4] Prefer the upper computer velocity so navigation keeps working. */
+    robot_chassis_cmd_t usb_cmd;
+
+    if (robot_comm_get_chassis_cmd(&usb_cmd))
+    {
+        *vx_set = usb_cmd.vx;
+        *vy_set = usb_cmd.vy;
+    }
+    else
+    {
+        chassis_rc_to_control_vector(vx_set, vy_set, chassis_move_rc_to_vector);
+    }
 
     // 注意：位移软启动已在 chassis_behaviour_control_set 末尾统一处理
 
@@ -922,7 +944,7 @@ static void chassis_open_set_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, c
 }
 
 /* Auto spin while navigating: angular speed (rad/s) and soft start time. */
-#define JETSON_SPIN_SPEED 0.4f
+#define JETSON_SPIN_SPEED 1.0f
 #define JETSON_SPIN_SOFT_START_MS 1200
 
 static uint8_t jetson_spin_active = 0;
