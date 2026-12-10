@@ -96,12 +96,17 @@ typedef struct
 {
     robot_comm_header_t header;
     uint32_t timestamp;
+
     struct
     {
         float pitch;
         float yaw;
+        float pitch_set;   /* 调试联调：固件内部 relative_angle_set */
+        float yaw_set;     /* 调试联调：固件内部 relative_angle_set */
     } data;
+
     uint16_t checksum;
+
 } robot_comm_joint_packet_t;
 
 typedef struct
@@ -162,7 +167,7 @@ typedef struct
 ROBOT_COMM_STATIC_ASSERT(robot_comm_imu_size_check, sizeof(robot_comm_imu_packet_t) == 34U);
 ROBOT_COMM_STATIC_ASSERT(robot_comm_info_size_check, sizeof(robot_comm_robot_info_packet_t) == 13U);
 ROBOT_COMM_STATIC_ASSERT(robot_comm_motion_size_check, sizeof(robot_comm_motion_packet_t) == 22U);
-ROBOT_COMM_STATIC_ASSERT(robot_comm_joint_size_check, sizeof(robot_comm_joint_packet_t) == 18U);
+ROBOT_COMM_STATIC_ASSERT(robot_comm_joint_size_check, sizeof(robot_comm_joint_packet_t) == 26U);
 ROBOT_COMM_STATIC_ASSERT(robot_comm_cmd_size_check, sizeof(robot_comm_robot_cmd_packet_t) == 49U);
 ROBOT_COMM_STATIC_ASSERT(robot_comm_gimbal_state_size_check, sizeof(robot_comm_gimbal_state_packet_t) == 43U);
 
@@ -977,6 +982,8 @@ static void send_joint_state(void)
     joint_packet.timestamp = HAL_GetTick();
     joint_packet.data.pitch = pitch->relative_angle;
     joint_packet.data.yaw = yaw->relative_angle;
+    joint_packet.data.pitch_set = pitch->relative_angle_set;
+    joint_packet.data.yaw_set = yaw->relative_angle_set;
     send_packet(&joint_packet, sizeof(joint_packet));
 }
 #endif
