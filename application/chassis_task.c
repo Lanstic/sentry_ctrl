@@ -719,8 +719,16 @@ static void chassis_set_contorl(chassis_move_t *chassis_move_control)
         chassis_move_control->vy_set = -sin_yaw * vx_set + cos_yaw * vy_set;
         // ========== 0002050305¨¢0803 ============================================
 
-        chassis_move_control->vx_set = fp32_constrain(chassis_move_control->vx_set, chassis_move_control->vx_min_speed, chassis_move_control->vx_max_speed);
-        chassis_move_control->vy_set = fp32_constrain(chassis_move_control->vy_set, chassis_move_control->vy_min_speed, chassis_move_control->vy_max_speed);
+        // JETSON 导航模式单独放宽限速；其他模式（遥控/自转等）仍用 NORMAL 限幅
+        fp32 vx_limit_local = chassis_move_control->vx_max_speed;
+        fp32 vy_limit_local = chassis_move_control->vy_max_speed;
+        if (chassis_behaviour_mode == CHASSIS_JETSON)
+        {
+            vx_limit_local = JETSON_MAX_CHASSIS_SPEED_X;
+            vy_limit_local = JETSON_MAX_CHASSIS_SPEED_Y;
+        }
+        chassis_move_control->vx_set = fp32_constrain(chassis_move_control->vx_set, -vx_limit_local, vx_limit_local);
+        chassis_move_control->vy_set = fp32_constrain(chassis_move_control->vy_set, -vy_limit_local, vy_limit_local);
     }
     else if (chassis_move_control->chassis_mode == CHASSIS_VECTOR_RAW)
     {

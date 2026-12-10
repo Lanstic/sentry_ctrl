@@ -115,6 +115,7 @@ typedef enum
   * @param[in]      chassis_move_mode: ��������
   * @retval         none
   */
+extern chassis_behaviour_e chassis_behaviour_mode;
 extern void chassis_behaviour_mode_set(chassis_move_t *chassis_move_mode);
 
 /**

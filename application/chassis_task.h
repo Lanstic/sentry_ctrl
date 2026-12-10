@@ -109,6 +109,10 @@
 //�����˶��������ƽ���ٶ�
 #define NORMAL_MAX_CHASSIS_SPEED_Y 1.0f
 
+// JETSON(上位机/导航) 路径单独的速度上限：与遥控分开，避免手动驾驶一起提速
+#define JETSON_MAX_CHASSIS_SPEED_X 2.0f
+#define JETSON_MAX_CHASSIS_SPEED_Y 2.0f
+
 #define CHASSIS_WZ_SET_SCALE 0.1f
 
 //when chassis is not set to move, swing max angle
