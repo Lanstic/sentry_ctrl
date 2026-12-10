@@ -70,12 +70,15 @@
 #define PITCH_ENCODE_RELATIVE_PID_KI 0.00f
 #define PITCH_ENCODE_RELATIVE_PID_KD 0.0f
 
-#define PITCH_ENCODE_RELATIVE_PID_MAX_OUT 10.0f
+#define PITCH_ENCODE_RELATIVE_PID_MAX_OUT 4.0f  // 同上
 #define PITCH_ENCODE_RELATIVE_PID_MAX_IOUT 0.0f
 
 //yaw encode angle close-loop PID params, max out and max iout
 //yaw ???? ?????????? PID??????? PID???????????????
-#define YAW_ENCODE_RELATIVE_PID_KP        15.0f  // 提高KP，响应更干脆
+// USB 云台设定值限速（rad/s）：直接阶跃注入会把速度环打饱和，产生极限环振荡
+#define USB_GIMBAL_MAX_RATE 3.0f
+
+#define YAW_ENCODE_RELATIVE_PID_KP        15.0f  // 提高KP，响应更干脆（恢复原值：降增益只降低振荡频率，未消除）
 #define YAW_ENCODE_RELATIVE_PID_KI        0.0f
 #define YAW_ENCODE_RELATIVE_PID_KD        5.0f   // 增加KD，提供制动力
 #define YAW_ENCODE_RELATIVE_PID_MAX_OUT   15.0f // 提高输出限幅

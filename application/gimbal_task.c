@@ -378,6 +378,12 @@ void gimbal_task(void const *pvParameters)
 {
     static uint32_t remote_override_tick;
 
+    /* USB 云台设定值限速状态（阶跃注入会让相对角 PID 饱和 -> 极限环振荡） */
+    static uint8_t usb_gimbal_set_valid;
+    static float usb_gimbal_yaw_set;
+    static float usb_gimbal_pitch_set;
+    static uint32_t usb_gimbal_set_tick;
+
     //??????????????????????????
     //wait a time
     vTaskDelay(GIMBAL_TASK_INIT_TIME);
@@ -416,9 +422,9 @@ void gimbal_task(void const *pvParameters)
         if (usb_gimbal_active)
         {
             gimbal_control.gimbal_yaw_motor.gimbal_motor_mode =
-                GIMBAL_MOTOR_ENCONDE;
+                GIMBAL_MOTOR_GYRO;
             gimbal_control.gimbal_pitch_motor.gimbal_motor_mode =
-                GIMBAL_MOTOR_ENCONDE;
+                GIMBAL_MOTOR_GYRO;
         }
         else
         {
@@ -428,19 +434,38 @@ void gimbal_task(void const *pvParameters)
         gimbal_feedback_update(&gimbal_control);             //??????????
         if (usb_gimbal_active)
         {
-            /* USB gimbal target is an encoder-relative angle (same frame as
-             * the 0x0C telemetry); clamp with the same
-             * gimbal_relative_angle_limit() the RC path uses. */
-            gimbal_control.gimbal_yaw_motor.relative_angle_set =
-                rad_format(gimbal_cmd.yaw);
-            gimbal_relative_angle_limit(&gimbal_control.gimbal_yaw_motor, 0.0f);
+            /* USB 设定值是绝对编码器相对角（0x0C 遥测同系）。直接阶跃注入会让
+             * 相对角 PID 误差瞬间达数弧度，输出被 MAX_OUT 饱和 -> 速度环极限环振荡。
+             * 这里按 USB_GIMBAL_MAX_RATE 限速逼近目标，与遥控路径的增量方式对齐。 */
+            if (!usb_gimbal_set_valid)
+            {
+                usb_gimbal_yaw_set = gimbal_control.gimbal_yaw_motor.absolute_angle;
+                usb_gimbal_pitch_set = gimbal_control.gimbal_pitch_motor.absolute_angle;
+                usb_gimbal_set_tick = now;
+                usb_gimbal_set_valid = 1;
+            }
 
-            gimbal_control.gimbal_pitch_motor.relative_angle_set =
-                gimbal_cmd.pitch;
-            gimbal_relative_angle_limit(&gimbal_control.gimbal_pitch_motor, 0.0f);
+            {
+                float dt = (float)(now - usb_gimbal_set_tick) * 0.001f;
+                usb_gimbal_set_tick = now;
+                if (dt < 0.0f) { dt = 0.0f; }
+                if (dt > 0.1f) { dt = 0.1f; }
+
+                const float max_step = USB_GIMBAL_MAX_RATE * dt;
+
+                float yaw_err = rad_format(rad_format(gimbal_cmd.yaw) - usb_gimbal_yaw_set);
+                usb_gimbal_yaw_set = rad_format(
+                    usb_gimbal_yaw_set + fp32_constrain(yaw_err, -max_step, max_step));
+                gimbal_control.gimbal_yaw_motor.absolute_angle_set = usb_gimbal_yaw_set;
+
+                float pitch_err = gimbal_cmd.pitch - usb_gimbal_pitch_set;
+                usb_gimbal_pitch_set += fp32_constrain(pitch_err, -max_step, max_step);
+                gimbal_control.gimbal_pitch_motor.absolute_angle_set = usb_gimbal_pitch_set;
+            }
         }
         else
         {
+            usb_gimbal_set_valid = 0;
             gimbal_set_control(&gimbal_control);             //?????????????
         }
         gimbal_control_loop(&gimbal_control);                //???????PID????
