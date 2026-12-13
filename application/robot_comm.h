@@ -19,10 +19,10 @@ typedef struct
 typedef struct
 {
     uint8_t mode;
-    fp32 yaw;
+    fp32 yaw;              /* yaw 目标：IMU 世界系绝对角，单位 rad */
     fp32 yaw_vel;
     fp32 yaw_acc;
-    fp32 pitch;
+    fp32 pitch;            /* pitch 目标：IMU 世界系绝对角，单位 rad */
     fp32 pitch_vel;
     fp32 pitch_acc;
     uint32_t timestamp;

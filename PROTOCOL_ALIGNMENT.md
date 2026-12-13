@@ -115,14 +115,15 @@ ros2 launch sentry_robot_comm sentry_robot_comm.launch.py
 * 该 Jetson 内核未编 `usbmon`，无法在 USB 总线上旁路抓包；发送侧验证采用
   “构造 + 独立 CRC 复算 + 回解析”。
 
-## 8. 云台控制约定（实测补充）
+## 8. 云台控制约定（2026-12-13 复核）
 
-* **角度坐标系（已改）**：原实现把 `gimbal_cmd.yaw/pitch` 与 `absolute_angle`（INS/IMU
-  角）比较，且夹紧量把 IMU 角与编码器相对角混用，导致上位机可用行程被压到 7.4°。
-  现已改为 **ENCODE 编码器相对角**语义，与 `0x0C` 回传的 `relative_angle` 同一坐标系，
-  限位复用遥控器同一条 `gimbal_relative_angle_limit()`。
-* **限位**：yaw 分支不夹紧（`rad_format` 回绕，可 360° 连续旋转）；pitch 夹紧到
-  Flash 标定的 `[min_relative_angle, max_relative_angle]`（已扣除 `GIMBAL_CALI_REDUNDANT_ANGLE`）。
+* **控制语义**：当前 USB 云台目标使用 **IMU 世界系绝对角**，与视觉规划器输出的
+  Yaw/Pitch 保持同系；`0x0C` 的 `relative_angle` 仍用于回传编码器相对角和调试，
+  不再作为 `0x01` 控制字段的语义。
+* **Pitch 限位**：USB 绝对角目标先根据当前
+  `absolute_angle - relative_angle` 换算为编码器相对角，再夹紧到 Flash 标定的
+  `[min_relative_angle, max_relative_angle]`。这样保留绝对角控制，同时避免顶住机械限位。
+* **Yaw**：按 `[-pi, pi]` 连续回绕，不施加编码器相对角窗口。
 * **时间戳门控（易踩坑）**：`0x01` 的 `timestamp` 同时门控底盘与云台。只控云台时
   也必须让 `timestamp != 0`，否则整帧被固件当心跳丢弃，云台字段不生效。
   上位机驱动需按“底盘或云台任一路有效即填时间戳”实现。
@@ -131,6 +132,5 @@ ros2 launch sentry_robot_comm sentry_robot_comm.launch.py
 * **单独控某个轴**：把另一个轴填成当前值即可（`gimbal_jog` 已实现）。
 * **安全提醒**：若当前角度已在标定窗口之外，切到上位机控制的第一帧会把目标夹回
   窗口边界，云台会跳变。切控制前先把云台摆回窗口内，或先重新校准。
-* 实测（改前，IMU 语义）：`delta=+0.15 rad (8.6°)`，IMU yaw `-1.3056 → -1.1663 → -1.2936`，
-  跨度 7.98°；pitch 可用窗口仅 `0.347~0.477 rad`（7.4°），而遥控器可拉到 `-0.497 rad`，
-  说明窗口来自标定数据而非机械限位。
+* 历史 ENCODE 实测记录保留在 `链路测试报告_2026-11-30.md`。当前固件若尚未烧录
+  `cdc3a3a` 及之后的绝对角修复，仍可能表现成相对角限位或 pitch 响应不足。
