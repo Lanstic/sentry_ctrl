@@ -31,6 +31,10 @@
 #include "robot_comm.h"
 #include <math.h>
 
+/* 0: 上位机负责把速度变换到车体系（当前采用）；
+ * 1: 固件按云台相对角做一次旋转（旧行为，会与上位机重复旋转）。 */
+#define CHASSIS_USB_FRAME_ROTATE 0
+
 /* Spin exit only. Chassis yaw: rad/s, positive CCW. Joint q = gimbal - chassis. */
 #define CHASSIS_ALIGN_ENABLE          1
 #define CHASSIS_ALIGN_MAX_WZ          9.5f    /* rad/s; does not change auto-spin */
@@ -709,6 +713,7 @@ static void chassis_set_contorl(chassis_move_t *chassis_move_control)
         // ========== 00020503050208010701010700060605060309080505090604040900¡Á03¡À¨º0308¡Á090303 ==========
         // 08010701080400¡§06030908 yaw 050505¡§0807¡Á080107000606050508+ 08¡Á030006030908 yaw 0505 0404090003¨¤090805050906
         // 080400¡§03¨¤0908070308¡Á0300080205050906 = 080400¡§0603090805050906 - 08¡Á03000603090805050906
+#if CHASSIS_USB_FRAME_ROTATE
         fp32 gimbal_absolute_yaw = chassis_move_control->chassis_yaw_motor->absolute_angle;  // 080400¡§06030908 yaw (010700060605)
         fp32 chassis_absolute_yaw = chassis_move_control->chassis_yaw;                      // 08¡Á030006030908 yaw (010700060605)
         fp32 relative_yaw = rad_format(gimbal_absolute_yaw - chassis_absolute_yaw);          // 03¨¤090805050906
@@ -717,6 +722,12 @@ static void chassis_set_contorl(chassis_move_t *chassis_move_control)
         fp32 cos_yaw = arm_cos_f32(-relative_yaw);
         chassis_move_control->vx_set = cos_yaw * vx_set + sin_yaw * vy_set;
         chassis_move_control->vy_set = -sin_yaw * vx_set + cos_yaw * vy_set;
+#else
+        /* USB/JETSON 速度已由上位机 fake_vel_transform 变换到车体系，
+         * 固件不再二次旋转，避免云台相对角时基不一致导致合成方向偏移。 */
+        chassis_move_control->vx_set = vx_set;
+        chassis_move_control->vy_set = vy_set;
+#endif
         // ========== 0002050305¨¢0803 ============================================
 
         // JETSON 导航模式单独放宽限速；其他模式（遥控/自转等）仍用 NORMAL 限幅
