@@ -83,6 +83,7 @@
 #include "arm_math.h"
 #include "bsp_buzzer.h"
 #include "detect_task.h"
+#include "robot_comm.h"
 
 #include "user_lib.h"
 
@@ -398,6 +399,15 @@ bool_t gimbal_cmd_to_chassis_stop(void)
 
 bool_t gimbal_cmd_to_chassis_stop_allow_jetson(void)
 {
+    /* USB(上位机) 控制活跃且遥控器失联时，放行 JETSON 接管底盘。
+     * 否则 gimbal_behaviour 掉到 GIMBAL_MOTIONLESS 会把 JETSON 模式永久挡住，
+     * 底盘会继续走 FOLLOW_GIMBAL_YAW（按云台相对角旋转 vx/vy 且追着云台转），
+     * 实车表现为"方向偏 + 边转边走 + 绕圈"。 */
+    if (toe_is_error(DBUS_TOE) && robot_comm_is_control_active())
+    {
+        return 0;
+    }
+
     if (gimbal_behaviour == GIMBAL_CALI || gimbal_behaviour == GIMBAL_MOTIONLESS)
     {
         return 1;
