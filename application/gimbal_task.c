@@ -64,12 +64,8 @@
         PID_clear(&(gimbal_clear)->gimbal_pitch_motor.gimbal_motor_gyro_pid);                  \
     }
 
-/* 遥控器优先保持时间。
- * 原来 300ms: 操作者一松开摇杆, USB 云台指令立刻抢回控制权, 表现为"遥控器管不住云台"。
- * 遥控器是安全兜底, 必须优先: 一旦检测到遥控器有输入, 软件云台指令停止 8 秒,
- * 期间操作者可以完全按以前的习惯用遥控器控制云台; 遥控器持续操作会不断刷新。
- * 8 秒内最后那次操作之后仍无遥控输入, 才允许 USB 指令重新接管。 */
-#define GIMBAL_RC_OVERRIDE_HOLD_MS 8000U
+/* 遥控器停止输入后保持 300 ms 优先权，之后允许 USB 云台指令重新接管。 */
+#define GIMBAL_RC_OVERRIDE_HOLD_MS 300U
 
 #if INCLUDE_uxTaskGetStackHighWaterMark
 uint32_t gimbal_high_water;

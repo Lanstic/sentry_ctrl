@@ -139,7 +139,8 @@
   */
 #define gimbal_cali_gyro_judge(gyro, cmd_time, angle_set, angle, ecd_set, ecd, step) \
     {                                                                                \
-        if ((gyro) < GIMBAL_CALI_GYRO_LIMIT)                                         \
+        /* 校准两个方向都可能产生负角速度，必须取绝对值判断是否真正到限位停住 */          \
+        if (fabsf(gyro) < GIMBAL_CALI_GYRO_LIMIT)                                    \
         {                                                                            \
             (cmd_time)++;                                                            \
             if ((cmd_time) > GIMBAL_CALI_STEP_TIME)                                  \
@@ -614,6 +615,12 @@ static void gimbal_cali_control(fp32 *yaw, fp32 *pitch, gimbal_control_t *gimbal
         gimbal_cali_gyro_judge(gimbal_control_set->gimbal_pitch_motor.motor_gyro, cali_time, gimbal_control_set->gimbal_cali.min_pitch,
                                gimbal_control_set->gimbal_pitch_motor.absolute_angle, gimbal_control_set->gimbal_cali.min_pitch_ecd,
                                gimbal_control_set->gimbal_pitch_motor.gimbal_motor_measure->ecd, gimbal_control_set->gimbal_cali.step);
+
+        /* 只校准 Pitch 上下限，Yaw 保留进入校准时的当前位置作为零点并直接结束 */
+        if (gimbal_control_set->gimbal_cali.step == GIMBAL_CALI_YAW_MAX_STEP)
+        {
+            gimbal_control_set->gimbal_cali.step = GIMBAL_CALI_END_STEP;
+        }
     }
     else if (gimbal_control_set->gimbal_cali.step == GIMBAL_CALI_YAW_MAX_STEP)
     {
