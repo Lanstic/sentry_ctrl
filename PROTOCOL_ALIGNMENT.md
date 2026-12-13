@@ -120,9 +120,9 @@ ros2 launch sentry_robot_comm sentry_robot_comm.launch.py
 * **控制语义**：当前 USB 云台目标使用 **IMU 世界系绝对角**，与视觉规划器输出的
   Yaw/Pitch 保持同系；`0x0C` 的 `relative_angle` 仍用于回传编码器相对角和调试，
   不再作为 `0x01` 控制字段的语义。
-* **Pitch 限位**：USB 绝对角目标先根据当前
-  `absolute_angle - relative_angle` 换算为编码器相对角，再夹紧到 Flash 标定的
-  `[min_relative_angle, max_relative_angle]`。这样保留绝对角控制，同时避免顶住机械限位。
+* **Pitch 限位**：USB 路径使用 IMU 绝对角目标和设定值速率限制。编码器相对角限位
+  不能简单通过 `absolute_angle - relative_angle` 换算，因为该偏置会随车体姿态和
+  安装方向变化；错误的换算会把正常目标夹到最低位置。
 * **Yaw**：按 `[-pi, pi]` 连续回绕，不施加编码器相对角窗口。
 * **时间戳门控（易踩坑）**：`0x01` 的 `timestamp` 同时门控底盘与云台。只控云台时
   也必须让 `timestamp != 0`，否则整帧被固件当心跳丢弃，云台字段不生效。

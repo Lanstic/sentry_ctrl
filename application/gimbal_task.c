@@ -462,23 +462,7 @@ void gimbal_task(void const *pvParameters)
                     usb_gimbal_yaw_set + fp32_constrain(yaw_err, -max_step, max_step));
                 gimbal_control.gimbal_yaw_motor.absolute_angle_set = usb_gimbal_yaw_set;
 
-                /* 视觉 pitch 是 IMU 世界系绝对角，而机械行程按编码器相对角标定。
-                 * 用当前两套反馈的差值把绝对目标换算到相对角，再夹紧到标定行程，
-                 * 既不改变视觉语义，也避免目标越界后持续顶住机械限位。 */
-                const gimbal_motor_t *pitch_motor =
-                    &gimbal_control.gimbal_pitch_motor;
-                const float pitch_angle_offset =
-                    pitch_motor->absolute_angle - pitch_motor->relative_angle;
-                const float pitch_relative_target =
-                    gimbal_cmd.pitch - pitch_angle_offset;
-                const float pitch_relative_limited = fp32_constrain(
-                    pitch_relative_target,
-                    pitch_motor->min_relative_angle,
-                    pitch_motor->max_relative_angle);
-                const float pitch_absolute_target =
-                    pitch_relative_limited + pitch_angle_offset;
-
-                float pitch_err = pitch_absolute_target - usb_gimbal_pitch_set;
+                float pitch_err = gimbal_cmd.pitch - usb_gimbal_pitch_set;
                 usb_gimbal_pitch_set += fp32_constrain(pitch_err, -max_step, max_step);
                 gimbal_control.gimbal_pitch_motor.absolute_angle_set = usb_gimbal_pitch_set;
             }
@@ -1170,8 +1154,8 @@ static void gimbal_motor_absolute_angle_control(gimbal_motor_t *gimbal_motor)
     {
         return;
     }
-    // 角度控制死区：yaw 用较大死区抑制漂移，pitch 收紧到约 0.17 度以改善目标高度跟踪
-    fp32 angle_deadzone = (gimbal_motor == &gimbal_control.gimbal_yaw_motor) ? 0.02f : 0.003f;
+    // 角度控制死区，yaw 轴用更大的死区抑制陀螺仪漂移，pitch 轴保留原参数
+    fp32 angle_deadzone = (gimbal_motor == &gimbal_control.gimbal_yaw_motor) ? 0.02f : 0.01f;
     fp32 angle_err = rad_format(gimbal_motor->absolute_angle_set - gimbal_motor->absolute_angle);
     if (fabsf(angle_err) < angle_deadzone)
     {
