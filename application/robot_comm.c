@@ -967,9 +967,13 @@ static void send_motion(void)
 {
     const chassis_move_t *chassis = get_chassis_move_point();
 
+    /* Four diagonal omni wheels: the signed wheel means are projections
+       onto axes at 45 degrees. Undo that projection only on the wire. */
+    const float planar_scale = 1.41421356237f;
+
     motion_packet.timestamp = HAL_GetTick();
-    motion_packet.data.vx = chassis->vx;
-    motion_packet.data.vy = chassis->vy;
+    motion_packet.data.vx = chassis->vx * planar_scale;
+    motion_packet.data.vy = chassis->vy * planar_scale;
     motion_packet.data.wz = chassis->wz;
     send_packet(&motion_packet, sizeof(motion_packet));
 }
