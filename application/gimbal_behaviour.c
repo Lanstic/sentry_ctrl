@@ -453,7 +453,11 @@ static void gimbal_behavour_set(gimbal_control_t *gimbal_mode_set)
         return;
     }
     //in cali mode, return
-    if (gimbal_behaviour == GIMBAL_CALI && gimbal_mode_set->gimbal_cali.step != GIMBAL_CALI_END_STEP)
+    /* 校准完成时 step 会被恢复为 0；必须允许 CALI->正常模式切换，
+     * 否则 GIMBAL_CALI 会永久锁住云台并同时阻止底盘运动。 */
+    if (gimbal_behaviour == GIMBAL_CALI &&
+        gimbal_mode_set->gimbal_cali.step != GIMBAL_CALI_END_STEP &&
+        gimbal_mode_set->gimbal_cali.step != 0U)
     {
         return;
     }
