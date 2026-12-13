@@ -442,8 +442,20 @@ bool_t robot_comm_get_gimbal_cmd(robot_gimbal_cmd_t *cmd)
 
 bool_t robot_comm_is_control_active(void)
 {
-    robot_chassis_cmd_t cmd;
-    return robot_comm_get_chassis_cmd(&cmd);
+    robot_chassis_cmd_t chassis_cmd;
+    robot_gimbal_cmd_t gimbal_cmd;
+
+    /* 只认底盘速度指令会让"车停下"被判成上位机空闲：
+     *   - 云台退回 GIMBAL_MOTIONLESS，不再响应 USB 光轴指令（实车表现为云台不转）；
+     *   - 底盘在 JETSON 与 RC 行为之间反复翻转，速度方向随机偏移。
+     * 上位机的光轴控制器即使车不动也在持续下发云台指令，用它作为心跳即可
+     * 覆盖静止工况，同时保留"上位机彻底断线就交还遥控"的安全语义。 */
+    if (robot_comm_get_chassis_cmd(&chassis_cmd))
+    {
+        return 1;
+    }
+
+    return robot_comm_get_gimbal_cmd(&gimbal_cmd) ? 1 : 0;
 }
 
 /* Mode request sent by the upper computer in the 0x01 tracking byte.
