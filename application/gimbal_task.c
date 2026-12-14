@@ -1271,7 +1271,9 @@ static fp32 gimbal_PID_calc(gimbal_PID_t *pid, fp32 get, fp32 set, fp32 error_de
     pid->err = rad_format(err);
     pid->Pout = pid->kp * pid->err;
     pid->Iout += pid->ki * pid->err;
-    pid->Dout = pid->kd * error_delta;
+    /* The outer angle loop outputs a desired angular rate. Oppose the measured
+     * rate so D damps the loop instead of reinforcing motion. */
+    pid->Dout = -pid->kd * error_delta;
     abs_limit(&pid->Iout, pid->max_iout);
     pid->out = pid->Pout + pid->Iout + pid->Dout;
     abs_limit(&pid->out, pid->max_out);
@@ -1291,9 +1293,9 @@ static fp32 gimbal_PID_calc_deadzone(gimbal_PID_t *pid, fp32 get, fp32 set, fp32
 
     pid->Pout = pid->kp * pid->err;
     pid->Iout += pid->ki * pid->err;
-    // ????????£????????????
-    fp32 error_delta = rad_format(set - get);
-    pid->Dout = pid->kd * error_delta;
+    /* The angle loop outputs a desired angular rate. Using Kd * angle error
+     * here merely adds proportional gain and leaves the rate undamped. */
+    pid->Dout = -pid->kd * gyro;
     abs_limit(&pid->Iout, pid->max_iout);
     pid->out = pid->Pout + pid->Iout + pid->Dout;
     abs_limit(&pid->out, pid->max_out);

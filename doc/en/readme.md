@@ -37,7 +37,7 @@ Put both switches down first.
 
 The servo task uses `Z/X/C/V` to increase servo 1–4 PWM and `Shift+Z/X/C/V` to decrease it. Therefore `Ctrl+Z/X/C` also changes servo 1–3 PWM; this is a known key conflict.
 
-When switching from auto-spin to gimbal-follow mode, yaw alignment keeps the sign of the last spin command and limits command slew to 12 rad/s². A later equivalent alignment point is selected if the nearest one cannot be reached with smooth braking. Slew limiting remains active after alignment; zero-force mode cancels the transition immediately. See [the implementation and validation notes](../底盘同向回正修改说明.md). Hardware validation is still required.
+The directed spin-exit planner is disabled by default (`CHASSIS_ALIGN_ENABLE = 0`). When switching from auto-spin to gimbal-follow mode, the yaw PID history is cleared and seeded before the normal shortest-path follow controller takes over, without selecting a later alignment point or adding a full turn. Auto-spin is set to `5.0 rad/s` (`4.0 rad/s` minimum while translating). The historical planner and its validation limits are retained in [the implementation notes](../底盘同向回正修改说明.md).
 
 ## Calibration
 

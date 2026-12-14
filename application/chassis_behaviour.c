@@ -773,7 +773,7 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
     }
 
     // 自动旋转速度目标值
-    #define AUTO_SPIN_SPEED_TARGET 9.5f
+    #define AUTO_SPIN_SPEED_TARGET 5.0f
     // 软启动时间（毫秒），可根据实际情况调整
     #define AUTO_SPIN_SOFT_START_TIME_MS 1200
     // 幂次，值越大曲线越陡（开始越慢，后面越快）
@@ -818,9 +818,9 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
         first_frame_in_auto_spin = 0;
     }
 
-    // 自动旋转速度范围 [1.5, 8.0] rad/s（软启动后生效）
-    #define AUTO_SPIN_SPEED_MAX 9.5f
-    #define AUTO_SPIN_SPEED_MIN 8.5f
+    // 自动旋转速度范围 [4.0, 5.0] rad/s（软启动后生效）
+    #define AUTO_SPIN_SPEED_MAX 5.0f
+    #define AUTO_SPIN_SPEED_MIN 4.0f
     #define AUTO_SPIN_DECAY_POWER 0.4f  // 幂次，越大曲线后半段越陡
 
     // 计算软启动进度

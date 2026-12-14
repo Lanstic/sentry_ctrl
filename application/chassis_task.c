@@ -32,7 +32,9 @@
 #include <math.h>
 
 /* Spin exit only. Chassis yaw: rad/s, positive CCW. Joint q = gimbal - chassis. */
-#define CHASSIS_ALIGN_ENABLE          1
+/* Use the plain shortest-path yaw controller; the directed spin-exit planner
+ * overshoots and oscillates around the gimbal zero on the real chassis. */
+#define CHASSIS_ALIGN_ENABLE          0
 #define CHASSIS_ALIGN_MAX_WZ          9.5f    /* rad/s; does not change auto-spin */
 #define CHASSIS_ALIGN_ACCEL           30.0f   /* rad/s^2, command slew limit */
 #define CHASSIS_ALIGN_BRAKE           18.0f   /* rad/s^2, below the command slew limit */
