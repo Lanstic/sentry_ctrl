@@ -1150,8 +1150,9 @@ static void gimbal_motor_absolute_angle_control(gimbal_motor_t *gimbal_motor)
     {
         return;
     }
-    // 角度控制死区，yaw 轴用更大的死区抑制陀螺仪漂移，pitch 轴保留原参数
-    fp32 angle_deadzone = (gimbal_motor == &gimbal_control.gimbal_yaw_motor) ? 0.02f : 0.01f;
+    /* Yaw 保持世界角时，过大的死区会在底盘持续自转时留下同向稳态偏差。
+     * 收紧到约 0.46 度，在减小偏差与避免零点附近持续修正之间折中；Pitch 死区保持不变。 */
+    fp32 angle_deadzone = (gimbal_motor == &gimbal_control.gimbal_yaw_motor) ? 0.008f : 0.01f;
     fp32 angle_err = rad_format(gimbal_motor->absolute_angle_set - gimbal_motor->absolute_angle);
     if (fabsf(angle_err) < angle_deadzone)
     {

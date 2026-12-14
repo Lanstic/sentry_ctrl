@@ -58,9 +58,9 @@
 
 //yaw gyro angle close-loop PID params, max out and max iout
 //yaw ???? ?????????????? PID??????? PID???????????????
-#define YAW_GYRO_ABSOLUTE_PID_KP        4.0f  // 适度KP，平衡响应与稳定
+#define YAW_GYRO_ABSOLUTE_PID_KP        5.0f  // 适度提高位置刚度，减小自转扰动的稳态偏移
 #define YAW_GYRO_ABSOLUTE_PID_KI        0.f
-#define YAW_GYRO_ABSOLUTE_PID_KD        0.5f  // 适度KD，提供基本阻尼
+#define YAW_GYRO_ABSOLUTE_PID_KD        0.1f  // 内层速度环已提供主要阻尼，外层只做轻微角速度阻尼
 #define YAW_GYRO_ABSOLUTE_PID_MAX_OUT   12.0f
 #define YAW_GYRO_ABSOLUTE_PID_MAX_IOUT  0.0f
 
