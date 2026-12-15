@@ -68,7 +68,7 @@
 #define MOTOR_SPEED_TO_CHASSIS_SPEED_WZ 0.25f
 
 
-#define MOTOR_DISTANCE_TO_CENTER 0.45f  // 实车 800mm 直径，原 0.223f 导致实测转角仅指令的 0.50 倍
+#define MOTOR_DISTANCE_TO_CENTER 0.23f  // 实测轮心到旋转中心约 230mm；0.45f 会使实际自转约为指令 2 倍
 
 //chassis task control time  2ms
 //����������Ƽ�� 2ms
