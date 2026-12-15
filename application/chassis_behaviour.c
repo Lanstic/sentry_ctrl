@@ -280,7 +280,11 @@ void chassis_behaviour_mode_set(chassis_move_t *chassis_move_mode)
         robot_comm_is_control_active() &&
         !gimbal_cmd_to_chassis_stop_allow_jetson())
     {
-        chassis_behaviour_mode = CHASSIS_JETSON;
+        /* 上位机 tracking==2: 直接进入与遥控器中位拨杆相同的经典小陀螺模式；
+         * 该模式下的 vx/vy 由 chassis_auto_spin_control 从 USB 指令获取。 */
+        chassis_behaviour_mode =
+            (robot_comm_get_mode_request() == ROBOT_COMM_MODE_REQUEST_AUTO_SPIN) ?
+            CHASSIS_AUTO_SPIN : CHASSIS_JETSON;
         chassis_move_mode->chassis_mode = CHASSIS_VECTOR_NO_FOLLOW_YAW;
         return;
     }
@@ -774,6 +778,8 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
 
     // 自动旋转速度目标值
     #define AUTO_SPIN_SPEED_TARGET 5.0f
+    // 上位机导航请求小陀螺时的目标转速（恒定 3 rad/s；遥控小陀螺仍为 5 rad/s）
+    #define JETSON_AUTO_SPIN_SPEED_TARGET 3.0f
     // 软启动时间（毫秒），可根据实际情况调整
     #define AUTO_SPIN_SOFT_START_TIME_MS 1200
     // 幂次，值越大曲线越陡（开始越慢，后面越快）
@@ -787,6 +793,11 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
     static uint8_t first_frame_in_auto_spin = 0;  // 标记是否是小陀螺模式的第一帧
 
     uint8_t current_is_auto_spin = (chassis_behaviour_mode == CHASSIS_AUTO_SPIN) ? 1 : 0;
+    uint8_t jetson_spin_request =
+        (robot_comm_get_mode_request() == ROBOT_COMM_MODE_REQUEST_AUTO_SPIN) ? 1 : 0;
+    fp32 spin_speed_target =
+        jetson_spin_request ? JETSON_AUTO_SPIN_SPEED_TARGET : AUTO_SPIN_SPEED_TARGET;
+    robot_chassis_cmd_t usb_cmd;
 
     // ========== 底盘电机离线检测：断电重启后重新软启动 ==========
     uint8_t motor1_is_offline = toe_is_error(CHASSIS_MOTOR1_TOE);
@@ -842,17 +853,25 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
             // 软启动中
             in_soft_start = 1;
             fp32 progress = (fp32)elapsed_ms / AUTO_SPIN_SOFT_START_TIME_MS;
-            spin_speed = AUTO_SPIN_SPEED_TARGET * powf(progress, AUTO_SPIN_SOFT_START_POWER);
+            spin_speed = spin_speed_target * powf(progress, AUTO_SPIN_SOFT_START_POWER);
         }
         else
         {
             // 软启动完成
-            spin_speed = AUTO_SPIN_SPEED_TARGET;
+            spin_speed = spin_speed_target;
         }
     }
 
-    // 获取遥控器位移需求
-    chassis_rc_to_control_vector(vx_set, vy_set, chassis_move_rc_to_vector);
+    // 获取位移需求：上位机小陀螺时平移取 USB 导航速度，否则沿用遥控器摇杆。
+    if (jetson_spin_request && robot_comm_get_chassis_cmd(&usb_cmd))
+    {
+        *vx_set = usb_cmd.vx;
+        *vy_set = usb_cmd.vy;
+    }
+    else
+    {
+        chassis_rc_to_control_vector(vx_set, vy_set, chassis_move_rc_to_vector);
+    }
 
     // 注意：位移软启动已在 chassis_behaviour_control_set 末尾统一处理
 
@@ -869,10 +888,10 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
         // 计算位移速度的大小
         fp32 move_speed = sqrtf((*vx_set) * (*vx_set) + (*vy_set) * (*vy_set));
 
-        // 使用幂函数衰减计算自转速度
+        // 使用幂函数衰减计算自转速度（仅遥控器小陀螺；上位机小陀螺保持恒定转速）
         // 无位移时 factor = 1.0，位移越大 factor 越小
         fp32 factor = 1.0f;
-        if (move_speed > 0.0f)
+        if (!jetson_spin_request && move_speed > 0.0f)
         {
             // 归一化位移速度 (0~1)
             fp32 ratio = move_speed / AUTO_SPIN_SPEED_MAX;
@@ -885,7 +904,7 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
         }
 
         // 计算最终自转速度
-        *wz_set = AUTO_SPIN_SPEED_MAX * factor;
+        *wz_set = (jetson_spin_request ? spin_speed_target : AUTO_SPIN_SPEED_MAX) * factor;
     }
 }
 
