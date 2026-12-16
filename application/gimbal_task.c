@@ -384,6 +384,10 @@ void gimbal_task(void const *pvParameters)
     static float usb_gimbal_yaw_set;
     static float usb_gimbal_pitch_set;
     static uint32_t usb_gimbal_set_tick;
+    /* tracking==2 自动锁角：进入小陀螺时锁存当前 IMU 世界绝对角，退出时释放 */
+    static uint8_t auto_spin_hold_valid;
+    static float auto_spin_hold_yaw_set;
+    static float auto_spin_hold_pitch_set;
 
     //??????????????????????????
     //wait a time
@@ -409,6 +413,7 @@ void gimbal_task(void const *pvParameters)
         const uint8_t usb_gimbal_valid = robot_comm_get_gimbal_cmd(&gimbal_cmd);
         uint8_t remote_override;
         uint8_t usb_gimbal_active;
+        uint8_t auto_spin_hold_active;
 
         if (gimbal_remote_input_active())
         {
@@ -420,7 +425,21 @@ void gimbal_task(void const *pvParameters)
              (uint32_t)(now - remote_override_tick) <= GIMBAL_RC_OVERRIDE_HOLD_MS);
         usb_gimbal_active = (uint8_t)(usb_gimbal_valid && !remote_override);
 
-        if (usb_gimbal_active)
+        /* 上位机 tracking==2 触发 JETSON 小陀螺时，云台保持进入时刻的当前世界角。
+         * 0x01 帧的云台字段默认/0 也是有效目标，不能让它把云台复位到 0°；
+         * 仅在 JETSON 接管条件成立且非校准/非遥控强制优先时生效。 */
+        auto_spin_hold_active = (uint8_t)(
+            robot_comm_get_mode_request() == ROBOT_COMM_MODE_REQUEST_AUTO_SPIN &&
+            toe_is_lost(DBUS_TOE) &&
+            robot_comm_is_control_active() &&
+            !gimbal_cmd_to_chassis_stop_allow_jetson() &&
+            !gimbal_remote_forced_priority());
+        if (!auto_spin_hold_active)
+        {
+            auto_spin_hold_valid = 0;
+        }
+
+        if (auto_spin_hold_active || usb_gimbal_active)
         {
             gimbal_control.gimbal_yaw_motor.gimbal_motor_mode =
                 GIMBAL_MOTOR_GYRO;
@@ -433,7 +452,23 @@ void gimbal_task(void const *pvParameters)
         }
         gimbal_mode_change_control_transit(&gimbal_control); //?????????? ???????????
         gimbal_feedback_update(&gimbal_control);             //??????????
-        if (usb_gimbal_active)
+        if (auto_spin_hold_active)
+        {
+            if (!auto_spin_hold_valid)
+            {
+                auto_spin_hold_yaw_set =
+                    gimbal_control.gimbal_yaw_motor.absolute_angle;
+                auto_spin_hold_pitch_set =
+                    gimbal_control.gimbal_pitch_motor.absolute_angle;
+                auto_spin_hold_valid = 1;
+            }
+            gimbal_control.gimbal_yaw_motor.absolute_angle_set =
+                auto_spin_hold_yaw_set;
+            gimbal_control.gimbal_pitch_motor.absolute_angle_set =
+                auto_spin_hold_pitch_set;
+            usb_gimbal_set_valid = 0;
+        }
+        else if (usb_gimbal_active)
         {
             /* USB 设定值是 IMU 世界系绝对角，与视觉自瞄规划输出保持同系。
              * 直接阶跃注入会让位置环误差瞬间过大，这里按 USB_GIMBAL_MAX_RATE 限速逼近目标。 */
@@ -484,7 +519,7 @@ void gimbal_task(void const *pvParameters)
 
         if (!(toe_is_error(YAW_GIMBAL_MOTOR_TOE) && toe_is_error(PITCH_GIMBAL_MOTOR_TOE) && toe_is_error(TRIGGER_MOTOR_TOE)))
         {
-            if (usb_gimbal_active)
+            if (auto_spin_hold_active || usb_gimbal_active)
             {
                 CAN_cmd_gimbal(yaw_can_set_current, pitch_can_set_current, 0, 0);
             }
