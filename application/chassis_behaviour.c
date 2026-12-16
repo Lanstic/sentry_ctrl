@@ -99,6 +99,15 @@ static uint8_t chassis_motor1_was_offline = 1;
 // 跟随云台旋转软启动相关
 static uint8_t chassis_last_frame_in_follow_gimbal = 0;
 
+/* JETSON 接管条件：模式选择与小陀螺控制共用，避免 RC 在线时 tracking==2
+ * 误用上位机自转参数（3 rad/s / USB 平移）。 */
+static uint8_t chassis_jetson_takeover_active(void)
+{
+    return (uint8_t)(toe_is_lost(DBUS_TOE) &&
+                     robot_comm_is_control_active() &&
+                     !gimbal_cmd_to_chassis_stop_allow_jetson());
+}
+
 /**
   * @brief          when chassis behaviour mode is CHASSIS_ZERO_FORCE, the function is called
   *                 and chassis control mode is raw. The raw chassis control mode means set value
@@ -276,9 +285,7 @@ void chassis_behaviour_mode_set(chassis_move_t *chassis_move_mode)
     //软启动相关：在模式切换前保存当前状态（上一帧是否在小陀螺模式）
     chassis_last_frame_in_auto_spin = (chassis_behaviour_mode == CHASSIS_AUTO_SPIN) ? 1 : 0;
 
-    if (toe_is_lost(DBUS_TOE) &&
-        robot_comm_is_control_active() &&
-        !gimbal_cmd_to_chassis_stop_allow_jetson())
+    if (chassis_jetson_takeover_active())
     {
         /* 上位机 tracking==2: 直接进入与遥控器中位拨杆相同的经典小陀螺模式；
          * 该模式下的 vx/vy 由 chassis_auto_spin_control 从 USB 指令获取。 */
@@ -793,8 +800,9 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
     static uint8_t first_frame_in_auto_spin = 0;  // 标记是否是小陀螺模式的第一帧
 
     uint8_t current_is_auto_spin = (chassis_behaviour_mode == CHASSIS_AUTO_SPIN) ? 1 : 0;
-    uint8_t jetson_spin_request =
-        (robot_comm_get_mode_request() == ROBOT_COMM_MODE_REQUEST_AUTO_SPIN) ? 1 : 0;
+    uint8_t jetson_spin_request = (uint8_t)(
+        chassis_jetson_takeover_active() &&
+        robot_comm_get_mode_request() == ROBOT_COMM_MODE_REQUEST_AUTO_SPIN);
     fp32 spin_speed_target =
         jetson_spin_request ? JETSON_AUTO_SPIN_SPEED_TARGET : AUTO_SPIN_SPEED_TARGET;
     robot_chassis_cmd_t usb_cmd;
