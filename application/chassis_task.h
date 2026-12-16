@@ -186,6 +186,7 @@ typedef struct
   fp32 vy_max_speed;  //max letf speed, unit m/s.��������ٶ� ��λm/s
   fp32 vy_min_speed;  //max right speed, unit m/s.�ҷ�������ٶ� ��λm/s
   fp32 chassis_yaw;   //the yaw angle calculated by gyro sensor and gimbal motor.�����Ǻ���̨������ӵ�yaw�Ƕ�
+  fp32 chassis_yaw_rate; //estimated chassis yaw rate from IMU yaw and GM6020 relative angle, unit rad/s
   fp32 chassis_pitch; //the pitch angle calculated by gyro sensor and gimbal motor.�����Ǻ���̨������ӵ�pitch�Ƕ�
   fp32 chassis_roll;  //the roll angle calculated by gyro sensor and gimbal motor.�����Ǻ���̨������ӵ�roll�Ƕ�
 

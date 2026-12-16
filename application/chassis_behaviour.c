@@ -792,12 +792,21 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
     // 幂次，值越大曲线越陡（开始越慢，后面越快）
     #define AUTO_SPIN_SOFT_START_POWER 3.0f
 
+    // 上位机小陀螺转速闭环（反馈为 IMU 世界 yaw 与 GM6020 相对角估出的底盘 world yaw rate）
+    #define JETSON_SPIN_RATE_KP 0.75f
+    #define JETSON_SPIN_RATE_KI 1.0f
+    #define JETSON_SPIN_RATE_I_LIMIT 1.00f
+    #define JETSON_SPIN_RATE_CORR_LIMIT 1.20f
+
     // 位移软启动参数（使用统一宏定义，已在chassis_behaviour_control_set末尾统一处理）
 
     // 软启动相关变量（自转）
     static uint32_t soft_start_begin_tick = 0;
     static uint32_t soft_start_enter_count = 0;
     static uint8_t first_frame_in_auto_spin = 0;  // 标记是否是小陀螺模式的第一帧
+    static uint8_t spin_rate_loop_valid = 0;
+    static uint32_t spin_rate_loop_tick = 0;
+    static fp32 spin_rate_integral = 0.0f;
 
     uint8_t current_is_auto_spin = (chassis_behaviour_mode == CHASSIS_AUTO_SPIN) ? 1 : 0;
     uint8_t jetson_spin_request = (uint8_t)(
@@ -886,20 +895,61 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
     // ========== 自转软启动（与位移独立） ==========
     if (in_soft_start)
     {
-        // 软启动期间旋转速度使用软启动曲线
+        // 软启动期间旋转速度使用软启动曲线，避免外环在起步阶段叠加额外指令
+        spin_rate_loop_valid = 0;
+        spin_rate_integral = 0.0f;
         *wz_set = spin_speed;
+    }
+    else if (jetson_spin_request)
+    {
+        // 软启动完成后按 IMU + GM6020 估出的实际底盘 yaw 角速度闭环修正轮速目标：
+        // 目标 3 rad/s 为前馈，PI 补偿打滑、电压与功率限幅造成的稳态偏差。
+        if (toe_is_error(YAW_GIMBAL_MOTOR_TOE) ||
+            toe_is_error(BOARD_GYRO_TOE) || toe_is_error(BOARD_ACCEL_TOE))
+        {
+            // 反馈源异常时退回原开环 3 rad/s 目标，避免用坏反馈推高轮速。
+            spin_rate_loop_valid = 0;
+            spin_rate_integral = 0.0f;
+            *wz_set = spin_speed_target;
+        }
+        else
+        {
+            if (!spin_rate_loop_valid)
+            {
+                spin_rate_loop_tick = osKernelSysTick();
+                spin_rate_integral = 0.0f;
+                spin_rate_loop_valid = 1;
+            }
+            uint32_t current_tick = osKernelSysTick();
+            uint32_t dt_ms = 0;
+            if (current_tick >= spin_rate_loop_tick)
+            {
+                dt_ms = (current_tick - spin_rate_loop_tick) * 1000 / configTICK_RATE_HZ;
+            }
+            spin_rate_loop_tick = current_tick;
+            fp32 dt = fp32_constrain((fp32)dt_ms * 0.001f, 0.0f, 0.05f);
+            fp32 rate_err = spin_speed_target - chassis_move_rc_to_vector->chassis_yaw_rate;
+            spin_rate_integral = fp32_constrain(
+                spin_rate_integral + JETSON_SPIN_RATE_KI * rate_err * dt,
+                -JETSON_SPIN_RATE_I_LIMIT, JETSON_SPIN_RATE_I_LIMIT);
+            fp32 correction = JETSON_SPIN_RATE_KP * rate_err + spin_rate_integral;
+            correction = fp32_constrain(correction,
+                                        -JETSON_SPIN_RATE_CORR_LIMIT, JETSON_SPIN_RATE_CORR_LIMIT);
+            *wz_set = spin_speed_target + correction;
+        }
     }
     else
     {
-        // 软启动完成后：使用原有逻辑计算自转速度
+        // 遥控器小陀螺：软启动完成后按平移量衰减 [4.0, 5.0] rad/s
+        spin_rate_loop_valid = 0;
+        spin_rate_integral = 0.0f;
 
         // 计算位移速度的大小
         fp32 move_speed = sqrtf((*vx_set) * (*vx_set) + (*vy_set) * (*vy_set));
 
-        // 使用幂函数衰减计算自转速度（仅遥控器小陀螺；上位机小陀螺保持恒定转速）
         // 无位移时 factor = 1.0，位移越大 factor 越小
         fp32 factor = 1.0f;
-        if (!jetson_spin_request && move_speed > 0.0f)
+        if (move_speed > 0.0f)
         {
             // 归一化位移速度 (0~1)
             fp32 ratio = move_speed / AUTO_SPIN_SPEED_MAX;
@@ -912,7 +962,7 @@ static void chassis_auto_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, 
         }
 
         // 计算最终自转速度
-        *wz_set = (jetson_spin_request ? spin_speed_target : AUTO_SPIN_SPEED_MAX) * factor;
+        *wz_set = AUTO_SPIN_SPEED_MAX * factor;
     }
 }
 

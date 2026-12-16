@@ -31,6 +31,11 @@
 #include "robot_comm.h"
 #include <math.h>
 
+/* Estimated chassis yaw rate from IMU world yaw minus GM6020 yaw joint angle. */
+/* 500 Hz control loop, alpha 0.08 -> ~25 ms time constant. */
+#define CHASSIS_YAW_RATE_FILTER_ALPHA 0.08f
+#define CHASSIS_YAW_RATE_LIMIT        20.0f
+
 /* Spin exit only. Chassis yaw: rad/s, positive CCW. Joint q = gimbal - chassis. */
 /* Use the plain shortest-path yaw controller; the directed spin-exit planner
  * overshoots and oscillates around the gimbal zero on the real chassis. */
@@ -550,6 +555,9 @@ static void chassis_feedback_update(chassis_move_t *chassis_move_update)
     }
 
     uint8_t i = 0;
+    static uint8_t chassis_yaw_rate_valid = 0;
+    static fp32 chassis_last_yaw = 0.0f;
+    static fp32 chassis_yaw_rate_filtered = 0.0f;
     for (i = 0; i < 4; i++)
     {
         //update motor speed, accel is differential of speed PID
@@ -567,6 +575,22 @@ static void chassis_feedback_update(chassis_move_t *chassis_move_update)
     //calculate chassis euler angle, if chassis add a new gyro sensor,please change this code
     //041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7010090041¡è7010048041¡è7, 041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7041¡è7018049041¡è7010024041¡è7041¡è7041¡è7
     chassis_move_update->chassis_yaw = rad_format(*(chassis_move_update->chassis_INS_angle + INS_YAW_ADDRESS_OFFSET) - chassis_move_update->chassis_yaw_motor->relative_angle);
+    if (!chassis_yaw_rate_valid)
+    {
+        chassis_last_yaw = chassis_move_update->chassis_yaw;
+        chassis_yaw_rate_filtered = 0.0f;
+        chassis_yaw_rate_valid = 1;
+    }
+    else
+    {
+        fp32 yaw_step = rad_format(chassis_move_update->chassis_yaw - chassis_last_yaw);
+        fp32 yaw_rate_raw = fp32_constrain(yaw_step * CHASSIS_CONTROL_FREQUENCE,
+                                           -CHASSIS_YAW_RATE_LIMIT, CHASSIS_YAW_RATE_LIMIT);
+        chassis_last_yaw = chassis_move_update->chassis_yaw;
+        chassis_yaw_rate_filtered += CHASSIS_YAW_RATE_FILTER_ALPHA *
+                                     (yaw_rate_raw - chassis_yaw_rate_filtered);
+    }
+    chassis_move_update->chassis_yaw_rate = chassis_yaw_rate_filtered;
     chassis_move_update->chassis_pitch = rad_format(*(chassis_move_update->chassis_INS_angle + INS_PITCH_ADDRESS_OFFSET) - chassis_move_update->chassis_pitch_motor->relative_angle);
     chassis_move_update->chassis_roll = *(chassis_move_update->chassis_INS_angle + INS_ROLL_ADDRESS_OFFSET);
 }
