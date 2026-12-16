@@ -521,7 +521,10 @@ void gimbal_task(void const *pvParameters)
         {
             if (auto_spin_hold_active || usb_gimbal_active)
             {
-                CAN_cmd_gimbal(yaw_can_set_current, pitch_can_set_current, 0, 0);
+                /* USB 自瞄只接管云台，不屏蔽拨弹；自动小陀螺锁角或遥控器离线时仍停止拨弹。 */
+                CAN_cmd_gimbal(yaw_can_set_current, pitch_can_set_current,
+                               (auto_spin_hold_active || toe_is_error(DBUS_TOE)) ?
+                               0 : shoot_can_set_current, 0);
             }
             else if (toe_is_error(DBUS_TOE))
             {
